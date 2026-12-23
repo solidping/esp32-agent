@@ -2,8 +2,11 @@
 IDF_VERSION := v6.1.1
 BOARD ?= m5nanoc6
 
+# The files built are the caller's, not root's.
+UID := $(shell id -u)
+GID := $(shell id -g)
 BUILD := build-$(BOARD)
-IDF = docker run --rm -v $(CURDIR):/project -w /project -e HOME=/tmp \
+IDF = docker run --rm --user $(UID):$(GID) -v $(CURDIR):/project -w /project -e HOME=/tmp \
 	-e IDF_GIT_SAFE_DIR=/project espressif/idf:$(IDF_VERSION)
 
 .PHONY: build test clean
