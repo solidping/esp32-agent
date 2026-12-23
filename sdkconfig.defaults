@@ -11,3 +11,5 @@ CONFIG_WS_BUFFER_SIZE=4096
 CONFIG_WS_DYNAMIC_BUFFER=y
 # In the bootloader, which updates do not replace: a board flashed without it needs USB to get it.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# The public half of the UPDATE_KEY secret, whose private half is with the maintainer. Boards accept no other key.
+CONFIG_AGENT_UPDATE_KEY="4XWGo4cJMekqrf31lwpwxPEqR+v5yUKqFbyjM982Vs4="
