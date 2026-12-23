@@ -22,9 +22,10 @@
 #include "wifi.h"
 
 #define ENROLL_PATH "/api/v1/agent/enroll-device"
-// All the board can do, in SolidPing's names. The server hands it nothing else:
-// a kind of check the firmware learns to run adds its "check-type-..." here.
-#define CAPABILITIES "[\"ipv4\"]"
+// What this agent is, sent when it enrolls and first on every connection. The server hands it nothing
+// else: a kind of check the firmware learns to run is added to checkTypes. %s is the version.
+#define DESCRIPTION "\"device\":\"" CONFIG_AGENT_BOARD_NAME "\",\"software\":\"esp32-agent\",\"version\":\"%s\"," \
+                    "\"checkTypes\":[],\"capabilities\":[\"ipv4\"]"
 #define SOCKET_PATH "/api/v1/agent/ws"
 
 #define TIMEOUT_MS 10000
@@ -71,8 +72,8 @@ static void set_state(connection_state_t state, const char *reason)
 static int enroll(const char *server_url)
 {
     static http_answer_t answer;
-    char body[256];
-    snprintf(body, sizeof(body), "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\",\"version\":\"%s\",\"capabilities\":" CAPABILITIES "}",
+    char body[384];
+    snprintf(body, sizeof(body), "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\"," DESCRIPTION "}",
              identity_public_key(), setup_hotspot_name(), esp_app_get_description()->version);
 
     if (!http_post_signed(server_url, ENROLL_PATH, body, &answer)) {
@@ -138,6 +139,15 @@ static bool parse_address(const char *server_url, address_t *out)
     return true;
 }
 
+static bool describe(esp_transport_handle_t socket)
+{
+    char message[256];
+    int length = snprintf(message, sizeof(message), "{\"type\":\"describe\",\"autoUpgrade\":false," DESCRIPTION "}",
+                          esp_app_get_description()->version);
+    return esp_transport_ws_send_raw(socket, WS_TRANSPORT_OPCODES_TEXT | WS_TRANSPORT_OPCODES_FIN, message, length,
+                                     TIMEOUT_MS) == length;
+}
+
 // Reads what the server sends until the connection ends. Pings are answered by the transport.
 static void serve(esp_transport_handle_t socket)
 {
@@ -187,11 +197,12 @@ static bool run_socket(const char *server_url)
     esp_transport_ws_set_path(socket, address.path);
     if (esp_transport_ws_set_headers(socket, headers) == ESP_OK) {
         accepted = esp_transport_connect(socket, address.host, address.port, TIMEOUT_MS) == 0;
-        if (accepted) {
+        // No need to read in its hello that the server knows this message: it accepted the enrollment.
+        if (accepted && describe(socket)) {
             set_state(CONNECTION_ONLINE, "connected to SolidPing");
             serve(socket);
             set_state(CONNECTION_OFFLINE, "disconnected");
-        } else {
+        } else if (!accepted) {
             ESP_LOGW(TAG, "connection failed, HTTP status %d", esp_transport_ws_get_upgrade_request_status(socket));
         }
     }

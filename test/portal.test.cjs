@@ -17,7 +17,7 @@ const AGENT_UID = "11111111-2222-4333-8444-555555555555";
 let browser, page, server;
 
 // Stand-in for SolidPing's side of the enrollment (server/internal/handlers/agentws/device.go).
-const solidping = { agent: "pending", publicKey: "", badSignatures: 0, badClocks: 0, sockets: [], pongs: 0 };
+const solidping = { agent: "pending", publicKey: "", badSignatures: 0, badClocks: 0, sockets: [], pongs: 0, firstMessages: [] };
 
 function signed(req, body, key = solidping.publicKey) {
   const { "x-sp-timestamp": timestamp, "x-sp-nonce": nonce, "x-sp-signature": signature } = req.headers;
@@ -32,10 +32,10 @@ function signed(req, body, key = solidping.publicKey) {
 async function enroll(req, res) {
   let body = "";
   for await (const chunk of req) body += chunk;
-  const { ed25519PublicKey, capabilities } = JSON.parse(body);
+  const { ed25519PublicKey, name, ...description } = JSON.parse(body);
   if (!signed(req, body, ed25519PublicKey)) return res.writeHead(401).end("{}");
-  if (!Array.isArray(capabilities)) return res.writeHead(400).end("{}");
-  solidping.publicKey = ed25519PublicKey;
+  if (!description.software || !description.checkTypes || !description.capabilities) return res.writeHead(400).end("{}");
+  Object.assign(solidping, { publicKey: ed25519PublicKey, description });
   const status = { pending: 202, approved: 200, revoked: 403 }[solidping.agent];
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ status: solidping.agent, ...(status === 200 && { agentUid: AGENT_UID }) }));
@@ -45,6 +45,19 @@ function deviceCode(publicKey) {
   const bits = BigInt("0x" + crypto.createHash("sha256").update(publicKey).digest("hex").slice(0, 15));
   return Array.from({ length: 12 }, (_, i) => "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[Number(bits >> BigInt(55 - 5 * i) & 31n)])
     .join("").match(/.{4}/g).join("-");
+}
+
+// One complete frame of a client, always masked.
+function nextFrame(data) {
+  if (data.length < 2) return null;
+  const long = (data[1] & 127) === 126;
+  const start = long ? 4 : 2;
+  if (data.length < start + 4) return null;
+  const length = long ? data.readUInt16BE(2) : data[1] & 127;
+  const size = start + 4 + length;
+  if (data.length < size) return null;
+  const mask = data.subarray(start, start + 4);
+  return { opcode: data[0] & 15, size, payload: Buffer.from(data.subarray(start + 4, size)).map((b, i) => b ^ mask[i % 4]) };
 }
 
 function openSocket(req, socket) {
@@ -57,7 +70,14 @@ function openSocket(req, socket) {
   // A message longer than the board's buffer, then a ping.
   const text = Buffer.from(JSON.stringify({ type: "hello", padding: "x".repeat(3000) }));
   socket.write(Buffer.concat([Buffer.from([0x81, 126, text.length >> 8, text.length & 255]), text, Buffer.from([0x89, 2, 0x68, 0x69])]));
-  socket.on("data", data => { if (data[0] === 0x8a) solidping.pongs++; });
+  let received = Buffer.alloc(0);
+  socket.on("data", data => {
+    received = Buffer.concat([received, data]);
+    for (let frame; (frame = nextFrame(received)); received = received.subarray(frame.size)) {
+      if (frame.opcode === 0xa) solidping.pongs++;
+      else if (!socket.described) socket.described = solidping.firstMessages.push(JSON.parse(frame.payload));
+    }
+  });
   solidping.sockets.push(socket);
 }
 
@@ -215,6 +235,14 @@ test("a good setup shows the device code, and the board connects once it is appr
   await until("the board connects again by itself", () => solidping.sockets.length === 2);
   assert.ok(solidping.badClocks > 0, "the board had no clock after its restart, and set it from the answer");
   assert.equal(solidping.badSignatures, 0);
+
+  await until("the board describes itself", () => solidping.firstMessages.length === 2);
+  assert.match(solidping.description.version, /^\d+\.\d+\.\d+/);
+  assert.deepEqual({ ...solidping.description, version: "" },
+    { device: "QEMU", software: "esp32-agent", version: "", checkTypes: [], capabilities: ["ipv4"] });
+  for (const message of solidping.firstMessages) {
+    assert.deepEqual(message, { type: "describe", autoUpgrade: false, ...solidping.description }, "first, and on every connection");
+  }
 });
 
 test("a lost connection comes back, and a revoked board says so", async () => {
