@@ -21,5 +21,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      # The ESP-IDF image takes 13 GB: unused SDKs of the runner make room for it.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - run: npm install --no-save playwright && npx playwright install --with-deps --only-shell chromium
       - run: make test
