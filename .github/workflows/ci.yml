@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-m5nanoc6
+          path: dist/*.bin
+          if-no-files-found: error
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: make test

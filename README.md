@@ -1,0 +1,70 @@
+# SolidPing ESP32 agent
+
+Firmware that turns a small ESP32 board into a [SolidPing](https://github.com/solidping/solidping)
+monitoring agent, set up from a phone, without an app.
+
+Status: prototype. The board can be set up and reaches the server. It does not enroll or run checks
+yet, and SolidPing does not accept device codes yet.
+
+## Boards
+
+| Board | `BOARD=` | Button | Status LED |
+|---|---|---|---|
+| [M5Stack NanoC6](https://docs.m5stack.com/en/core/M5NanoC6) | `m5nanoc6` | front button | blue LED |
+
+To add one, write `boards/<name>.defaults`: chip, console, button and LED pins. It needs 4 MB of flash.
+
+## Flash
+
+Plug the board into a computer, then (with [uv](https://docs.astral.sh/uv/)):
+
+```bash
+uvx esptool --chip esp32c6 write-flash 0x0 dist/solidping-esp32-agent-m5nanoc6.bin
+```
+
+If the board is not found, hold its button while plugging it in, then try again. After that, unplug it
+and plug it back in to start the firmware. This file starts at address 0, so flashing it erases the
+settings and the device code.
+
+## Set it up
+
+1. Read the hotspot's name and password on the USB console (repeated every 15 seconds):
+   `uvx --from pyserial pyserial-miniterm /dev/cu.usbmodem* 115200` on a Mac.
+2. Join the `SolidPing-XXXX` hotspot with the phone. The setup page opens by itself on most phones,
+   otherwise open <http://192.168.71.1>.
+3. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, check the server URL.
+4. The page says whether the network and the server answer, then shows the device code.
+
+Settings are saved only when both answer.
+
+| LED | |
+|---|---|
+| Slow blink (1 s) | Setup: the hotspot is open |
+| Fast blink | Joining the Wi-Fi network |
+| Steady | Online |
+
+| Button | |
+|---|---|
+| Hold 5 s (LED steady), release | Open the hotspot again. The settings and the device code are kept. It closes after 10 idle minutes. |
+| Hold 15 s (LED flickers), release | Erase everything, device code included |
+
+## Security
+
+- The hotspot uses WPA2 with a password of its own, created at first boot and shown on the USB console only.
+- The setup page answers on the hotspot only, never on the network the board joins.
+- The private key (P-256) is created on the board and never leaves it. The device code is the start of
+  the SHA-256 of the public key (40 bits, Crockford base32).
+- Flash is not encrypted yet: whoever takes the board can read the Wi-Fi password and the key.
+
+## Develop
+
+Everything builds in Espressif's Docker image.
+
+```bash
+make build                # dist/solidping-esp32-agent-m5nanoc6.bin
+make build BOARD=<name>
+make test                 # firmware in QEMU, page in Chromium (needs Node 24 and playwright)
+```
+
+QEMU has no radio: `main/wifi_fake.c` replaces `main/wifi.c` there. A change to `wifi.c` or `dns.c` needs
+a try on a real board, with an iPhone and an Android phone.

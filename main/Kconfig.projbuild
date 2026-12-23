@@ -1,0 +1,26 @@
+menu "SolidPing agent"
+
+    config AGENT_BOARD_NAME
+        string "Board name"
+        default "ESP32"
+
+    config AGENT_BUTTON_GPIO
+        int "Button GPIO, active low (-1: none)"
+        default -1
+
+    config AGENT_LED_GPIO
+        int "Status LED GPIO, active high (-1: none)"
+        default -1
+
+    config AGENT_DEFAULT_SERVER_URL
+        string "Default server URL"
+        default "https://solidping.io"
+
+    config AGENT_FAKE_WIFI
+        bool "Fake Wi-Fi over Ethernet (QEMU tests only)"
+        default n
+        help
+            The setup page is served on Ethernet, and a fixed list of networks replaces the
+            radio. Never enable it on a real board.
+
+endmenu

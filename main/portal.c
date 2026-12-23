@@ -1,0 +1,306 @@
+#include "portal.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_app_desc.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "identity.h"
+#include "lwip/sockets.h"
+#include "setup.h"
+#include "wifi.h"
+
+#define NETWORKS_MAX 20
+#define BODY_MAX 1200 // every byte of the longest values, percent-encoded
+
+static const char *TAG = "portal";
+
+extern const char index_html[] asm("_binary_index_html_start");
+
+static httpd_handle_t s_server;
+static wifi_network_t s_networks[NETWORKS_MAX];
+static size_t s_network_count;
+
+void portal_scan(void)
+{
+    static wifi_network_t found[NETWORKS_MAX];
+    size_t count = wifi_scan(found, NETWORKS_MAX);
+    if (count > 0) {
+        memcpy(s_networks, found, sizeof(found));
+        s_network_count = count;
+    }
+}
+
+// The server listens on every interface: refuse what comes from the network the board joins.
+static bool from_hotspot(httpd_req_t *req)
+{
+#if CONFIG_AGENT_FAKE_WIFI
+    return true;
+#else
+    struct sockaddr_storage local;
+    socklen_t len = sizeof(local);
+    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&local, &len) != 0) {
+        return false;
+    }
+    uint32_t ip = 0;
+    if (local.ss_family == AF_INET) {
+        ip = ((struct sockaddr_in *)&local)->sin_addr.s_addr;
+    } else if (local.ss_family == AF_INET6) { // IPv4 client on the server's IPv6 socket
+        ip = ((struct sockaddr_in6 *)&local)->sin6_addr.un.u32_addr[3];
+    }
+    return ip == HOTSPOT_IP;
+#endif
+}
+
+// The page adds this header. A web page of another origin cannot, without a CORS agreement that
+// this server never gives.
+static bool from_page(httpd_req_t *req)
+{
+    return httpd_req_get_hdr_value_len(req, "X-Setup") > 0;
+}
+
+static esp_err_t refuse(httpd_req_t *req)
+{
+    return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Forbidden");
+}
+
+static void send_json_string(httpd_req_t *req, const char *value)
+{
+    // Six characters for an escaped byte, two quotes, the final zero.
+    char out[6 * SERVER_URL_MAX + 3];
+    char *p = out;
+    *p++ = '"';
+    for (const char *c = value; *c != '\0'; c++) {
+        if ((unsigned char)*c < 0x20 || *c == '"' || *c == '\\') {
+            p += sprintf(p, "\\u%04x", *c);
+        } else {
+            *p++ = *c;
+        }
+    }
+    *p++ = '"';
+    httpd_resp_send_chunk(req, out, p - out);
+}
+
+static void send_field(httpd_req_t *req, const char *prefix, const char *value)
+{
+    httpd_resp_sendstr_chunk(req, prefix);
+    send_json_string(req, value);
+}
+
+static esp_err_t get_page(httpd_req_t *req)
+{
+    if (!from_hotspot(req)) {
+        return refuse(req);
+    }
+    setup_touch();
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, index_html);
+}
+
+static esp_err_t send_networks(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr_chunk(req, "{\"data\":[");
+    for (size_t i = 0; i < s_network_count; i++) {
+        char rest[80];
+        send_field(req, i == 0 ? "{\"ssid\":" : ",{\"ssid\":", s_networks[i].ssid);
+        snprintf(rest, sizeof(rest), ",\"rssi\":%d,\"secured\":%s,\"supported\":%s}", s_networks[i].rssi,
+                 s_networks[i].secured ? "true" : "false", s_networks[i].supported ? "true" : "false");
+        httpd_resp_sendstr_chunk(req, rest);
+    }
+    httpd_resp_sendstr_chunk(req, "]}");
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
+
+static esp_err_t get_networks(httpd_req_t *req)
+{
+    return from_hotspot(req) ? send_networks(req) : refuse(req);
+}
+
+static esp_err_t post_scan(httpd_req_t *req)
+{
+    if (!from_hotspot(req) || !from_page(req)) {
+        return refuse(req);
+    }
+    setup_touch();
+    if (!setup_is_busy()) {
+        portal_scan();
+    }
+    return send_networks(req);
+}
+
+static esp_err_t get_status(httpd_req_t *req)
+{
+    static const char *const PHASES[] = {"idle", "joining", "checkingServer", "done", "error"};
+    if (!from_hotspot(req)) {
+        return refuse(req);
+    }
+    setup_status_t status;
+    setup_get_status(&status);
+    settings_t settings;
+    settings_load(&settings);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    send_field(req, "{\"phase\":", PHASES[status.phase]);
+    send_field(req, ",\"error\":", status.error ? status.error : "");
+    send_field(req, ",\"ssid\":", status.ssid);
+    send_field(req, ",\"serverUrl\":", status.server_url[0] ? status.server_url : settings.server_url);
+    send_field(req, ",\"serverVersion\":", status.server_version);
+    send_field(req, ",\"savedSsid\":", settings.ssid);
+    send_field(req, ",\"deviceCode\":", identity_device_code());
+    send_field(req, ",\"board\":", CONFIG_AGENT_BOARD_NAME);
+    send_field(req, ",\"version\":", esp_app_get_description()->version);
+    httpd_resp_sendstr_chunk(req, "}");
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
+
+static int hex(char c)
+{
+    return isdigit((unsigned char)c) ? c - '0' : (tolower((unsigned char)c) - 'a') + 10;
+}
+
+// Reads a field of a form-encoded body. False when it is absent, too long or malformed.
+static bool form_value(const char *body, const char *name, char *out, size_t size)
+{
+    size_t name_len = strlen(name);
+    const char *p = body;
+    while (strncmp(p, name, name_len) != 0 || p[name_len] != '=') {
+        p = strchr(p, '&');
+        if (p == NULL) {
+            return false;
+        }
+        p++;
+    }
+    p += name_len + 1;
+    size_t len = 0;
+    for (; *p != '\0' && *p != '&'; p++) {
+        char c = *p;
+        if (c == '+') {
+            c = ' ';
+        } else if (c == '%') {
+            if (!isxdigit((unsigned char)p[1]) || !isxdigit((unsigned char)p[2])) {
+                return false;
+            }
+            c = (char)(hex(p[1]) << 4 | hex(p[2]));
+            p += 2;
+        }
+        if (c == '\0' || len + 1 >= size) {
+            return false;
+        }
+        out[len++] = c;
+    }
+    out[len] = '\0';
+    return true;
+}
+
+static bool normalize_url(char *url)
+{
+    size_t scheme = strncasecmp(url, "https://", 8) == 0 ? 8 : strncasecmp(url, "http://", 7) == 0 ? 7 : 0;
+    size_t len = strlen(url);
+    while (len > scheme && url[len - 1] == '/') {
+        url[--len] = '\0';
+    }
+    if (scheme == 0 || len == scheme) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if ((unsigned char)url[i] <= ' ' || (unsigned char)url[i] >= 0x7f || strchr("?#\"<>\\", url[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static esp_err_t post_setup(httpd_req_t *req)
+{
+    if (!from_hotspot(req) || !from_page(req)) {
+        return refuse(req);
+    }
+    setup_touch();
+
+    static char body[BODY_MAX + 1]; // the HTTP server runs one handler at a time
+    if (req->content_len > BODY_MAX) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "tooLong");
+    }
+    size_t len = 0;
+    while (len < req->content_len) {
+        int n = httpd_req_recv(req, body + len, req->content_len - len);
+        if (n <= 0) {
+            return ESP_FAIL;
+        }
+        len += n;
+    }
+    body[len] = '\0';
+
+    settings_t settings = {0};
+    if (!form_value(body, "ssid", settings.ssid, sizeof(settings.ssid)) || settings.ssid[0] == '\0') {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidSsid");
+    }
+    if (!form_value(body, "password", settings.password, sizeof(settings.password)) ||
+        (settings.password[0] != '\0' && strlen(settings.password) < 8)) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidPassword");
+    }
+    if (!form_value(body, "serverUrl", settings.server_url, sizeof(settings.server_url)) ||
+        !normalize_url(settings.server_url)) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidServerUrl");
+    }
+    memset(body, 0, sizeof(body));
+    if (!setup_try(&settings)) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "busy");
+    }
+    httpd_resp_set_status(req, "202 Accepted");
+    return httpd_resp_sendstr(req, "");
+}
+
+static esp_err_t post_finish(httpd_req_t *req)
+{
+    if (!from_hotspot(req) || !from_page(req)) {
+        return refuse(req);
+    }
+    setup_finish();
+    return httpd_resp_sendstr(req, "");
+}
+
+// Any other address: phones probe one of their own to find a captive page, this sends them to ours.
+static esp_err_t redirect(httpd_req_t *req, httpd_err_code_t error)
+{
+    if (!from_hotspot(req)) {
+        return refuse(req);
+    }
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", "http://" HOTSPOT_IP_STR "/");
+    // iOS shows its sheet only for an answer with a body.
+    return httpd_resp_sendstr(req, "SolidPing setup");
+}
+
+void portal_start(void)
+{
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.stack_size = 8192;
+    config.lru_purge_enable = true; // phones open many connections and keep them
+    ESP_ERROR_CHECK(httpd_start(&s_server, &config));
+
+    const httpd_uri_t routes[] = {
+        {.uri = "/", .method = HTTP_GET, .handler = get_page},
+        {.uri = "/api/networks", .method = HTTP_GET, .handler = get_networks},
+        {.uri = "/api/networks/scan", .method = HTTP_POST, .handler = post_scan},
+        {.uri = "/api/status", .method = HTTP_GET, .handler = get_status},
+        {.uri = "/api/setup", .method = HTTP_POST, .handler = post_setup},
+        {.uri = "/api/finish", .method = HTTP_POST, .handler = post_finish},
+    };
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        ESP_ERROR_CHECK(httpd_register_uri_handler(s_server, &routes[i]));
+    }
+    ESP_ERROR_CHECK(httpd_register_err_handler(s_server, HTTPD_404_NOT_FOUND, redirect));
+    ESP_LOGI(TAG, "setup page on http://" HOTSPOT_IP_STR);
+}
+
+void portal_stop(void)
+{
+    httpd_stop(s_server);
+    s_server = NULL;
+}
