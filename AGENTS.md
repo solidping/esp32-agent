@@ -9,7 +9,7 @@ Firmware (C, ESP-IDF) of the SolidPing agent for ESP32 boards. What it does and 
 - No dependency outside ESP-IDF without a reason written in the PR.
 - One firmware for every board. Differences go in `boards/<name>.defaults`, never in `#ifdef BOARD_X`.
 - `main/wifi.c` is the only file that touches the radio, so that the rest runs in QEMU.
-- Never log a Wi-Fi password or the private key. The hotspot's own password is printed on the USB console.
+- Never log a Wi-Fi password or the private key.
 - Settings are saved only after the network and the server answered.
 - The setup page (`main/index.html`) is one file without any external resource: the phone is offline.
   Text from the network goes through `textContent`, never `innerHTML`.

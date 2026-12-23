@@ -82,17 +82,16 @@ void wifi_init(void)
     ESP_ERROR_CHECK(esp_wifi_start());
 }
 
-void wifi_hotspot_start(const char *ssid, const char *password)
+void wifi_hotspot_start(const char *ssid)
 {
     wifi_config_t config = {
         .ap = {
             .channel = 1,
-            .authmode = WIFI_AUTH_WPA2_PSK,
+            .authmode = WIFI_AUTH_OPEN,
             .max_connection = 4,
         },
     };
     strlcpy((char *)config.ap.ssid, ssid, sizeof(config.ap.ssid));
-    strlcpy((char *)config.ap.password, password, sizeof(config.ap.password));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
 }

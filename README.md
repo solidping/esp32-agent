@@ -28,14 +28,13 @@ settings and the device code.
 
 ## Set it up
 
-1. Read the hotspot's name and password on the USB console (repeated every 15 seconds):
-   `uvx --from pyserial pyserial-miniterm /dev/cu.usbmodem* 115200` on a Mac.
-2. Join the `SolidPing-XXXX` hotspot with the phone. The setup page opens by itself on most phones,
+1. Join the `SolidPing-XXXX` hotspot with the phone. The setup page opens by itself on most phones,
    otherwise open <http://192.168.71.1>.
-3. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, check the server URL.
-4. The page says whether the network and the server answer, then shows the device code.
+2. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, check the server URL.
+3. The page says whether the network and the server answer, then shows the device code.
 
-Settings are saved only when both answer.
+Settings are saved only when both answer. The USB console shows the hotspot's name and the logs:
+`uvx --from pyserial pyserial-miniterm /dev/cu.usbmodem* 115200` on a Mac.
 
 | LED | |
 |---|---|
@@ -50,7 +49,9 @@ Settings are saved only when both answer.
 
 ## Security
 
-- The hotspot uses WPA2 with a password of its own, created at first boot and shown on the USB console only.
+- The hotspot is open, so that a phone is enough. What the page sends, the Wi-Fi password included, is
+  not encrypted: somebody in range could read it during the setup. After the first setup, the hotspot
+  only opens for whoever presses the button.
 - The setup page answers on the hotspot only, never on the network the board joins.
 - The private key (P-256) is created on the board and never leaves it. The device code is the start of
   the SHA-256 of the public key (40 bits, Crockford base32).

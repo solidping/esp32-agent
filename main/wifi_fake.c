@@ -28,7 +28,7 @@ void wifi_init(void)
     ESP_ERROR_CHECK(esp_eth_start(eth));
 }
 
-void wifi_hotspot_start(const char *ssid, const char *password)
+void wifi_hotspot_start(const char *ssid)
 {
 }
 

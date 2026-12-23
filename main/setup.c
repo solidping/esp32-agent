@@ -10,7 +10,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include "identity.h"
 #include "portal.h"
 #include "server_check.h"
 #include "wifi.h"
@@ -118,7 +117,7 @@ void setup_open(void)
     taskEXIT_CRITICAL(&s_lock);
     setup_touch();
     portal_scan(); // before the hotspot opens: a scan leaves its channel
-    wifi_hotspot_start(s_hotspot_name, identity_hotspot_password());
+    wifi_hotspot_start(s_hotspot_name);
     dns_start();
     portal_start();
 }

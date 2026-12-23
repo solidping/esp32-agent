@@ -28,7 +28,8 @@ typedef enum {
 
 void wifi_init(void);
 
-void wifi_hotspot_start(const char *ssid, const char *password);
+// Without a password: the only other place to read one is the USB console.
+void wifi_hotspot_start(const char *ssid);
 void wifi_hotspot_stop(void);
 
 // Networks in range, strongest first, one entry per name. Returns how many were written. When the

@@ -20,16 +20,13 @@
 
 static const char *TAG = "agent";
 
-// The hotspot password is only on the USB console: whoever holds the board can read it there.
 static void print_banner(void)
 {
     printf("\n"
            "  SolidPing setup\n"
-           "  1. Join the Wi-Fi network  %s\n"
-           "     Password                %s\n"
-           "  2. Open                    http://" HOTSPOT_IP_STR "\n"
-           "  QR code content            WIFI:T:WPA;S:%s;P:%s;;\n\n",
-           setup_hotspot_name(), identity_hotspot_password(), setup_hotspot_name(), identity_hotspot_password());
+           "  1. Join the Wi-Fi network  %s (no password)\n"
+           "  2. Open                    http://" HOTSPOT_IP_STR "\n\n",
+           setup_hotspot_name());
 }
 
 static void handle_button(uint32_t held_ms, bool released)

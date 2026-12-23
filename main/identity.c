@@ -3,7 +3,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "esp_random.h"
 #include "mbedtls/platform_util.h"
 #include "psa/crypto.h"
 #include "settings.h"
@@ -15,7 +14,6 @@
 static const char ALPHABET[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 static char s_code[DEVICE_CODE_LEN + 1];
-static char s_hotspot_password[HOTSPOT_PASSWORD_LEN + 1];
 
 static void check(psa_status_t status)
 {
@@ -42,7 +40,7 @@ static void derive_code(const uint8_t *public_key, size_t len)
     *out = '\0';
 }
 
-static void load_key(void)
+void identity_init(void)
 {
     check(psa_crypto_init());
 
@@ -71,29 +69,7 @@ static void load_key(void)
     check(psa_destroy_key(key));
 }
 
-void identity_init(void)
-{
-    load_key();
-
-    if (!settings_get_blob("ap_password", s_hotspot_password, sizeof(s_hotspot_password))) {
-        uint8_t random[HOTSPOT_PASSWORD_LEN];
-        esp_fill_random(random, sizeof(random));
-        for (int i = 0; i < HOTSPOT_PASSWORD_LEN; i++) {
-            // Digits and lowercase letters: a phone keyboard starts in lowercase.
-            char c = ALPHABET[random[i] & 31];
-            s_hotspot_password[i] = c >= 'A' ? c + ('a' - 'A') : c;
-        }
-        s_hotspot_password[HOTSPOT_PASSWORD_LEN] = '\0';
-        ESP_ERROR_CHECK(settings_set_blob("ap_password", s_hotspot_password, sizeof(s_hotspot_password)));
-    }
-}
-
 const char *identity_device_code(void)
 {
     return s_code;
-}
-
-const char *identity_hotspot_password(void)
-{
-    return s_hotspot_password;
 }

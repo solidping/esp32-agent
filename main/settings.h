@@ -21,7 +21,7 @@ void settings_init(void);
 void settings_load(settings_t *out);
 esp_err_t settings_save(const settings_t *settings);
 
-// Raw values kept beside the settings (identity key, hotspot password).
+// Raw values kept beside the settings (identity key).
 // settings_get_blob returns false when the value is missing or has another size.
 bool settings_get_blob(const char *key, void *out, size_t size);
 esp_err_t settings_set_blob(const char *key, const void *value, size_t size);
