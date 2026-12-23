@@ -153,7 +153,7 @@ static esp_err_t get_status(httpd_req_t *req)
     send_field(req, ",\"deviceCode\":", identity_device_code());
     send_field(req, ",\"board\":", CONFIG_AGENT_BOARD_NAME);
     send_field(req, ",\"version\":", esp_app_get_description()->version);
-    httpd_resp_sendstr_chunk(req, "}");
+    httpd_resp_sendstr_chunk(req, settings.manual_updates ? ",\"manualUpdates\":true}" : ",\"manualUpdates\":false}");
     return httpd_resp_send_chunk(req, NULL, 0);
 }
 
@@ -247,6 +247,8 @@ static esp_err_t post_setup(httpd_req_t *req)
         !normalize_url(settings.server_url)) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidServerUrl");
     }
+    char value[2];
+    settings.manual_updates = form_value(body, "manualUpdates", value, sizeof(value)) && value[0] == '1';
     memset(body, 0, sizeof(body));
     if (!setup_try(&settings)) {
         httpd_resp_set_status(req, "409 Conflict");

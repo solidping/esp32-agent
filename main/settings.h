@@ -15,6 +15,8 @@ typedef struct {
     char ssid[SSID_MAX + 1];
     char password[PASSWORD_MAX + 1];
     char server_url[SERVER_URL_MAX + 1];
+    // New fields go at the end, and 0 must be their default: a board keeps the settings an older firmware saved.
+    bool manual_updates;
 } settings_t;
 
 void settings_init(void);

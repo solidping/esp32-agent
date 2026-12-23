@@ -27,7 +27,7 @@ p { margin: 0 0 20px; }
 label, legend { display: block; margin: 0 0 6px; padding: 0; color: var(--heading); font-weight: 600; }
 fieldset { margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
 .field { margin-bottom: 20px; }
-input:not([type=radio]) {
+input:not([type=radio], [type=checkbox]) {
   width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--heading); font: inherit;
 }
@@ -40,7 +40,7 @@ input:not([type=radio]) {
 .networks label + label { border-top: 1px solid var(--border); }
 .networks label:has(:checked) { background: var(--tint); }
 .networks label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-.networks input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.networks input, .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 .networks .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .networks small { color: var(--muted); text-align: right; }
 .row { position: relative; }
@@ -53,6 +53,7 @@ a.primary {
   min-height: 72px; font-size: 22px; font-weight: 600; text-decoration: none;
 }
 .link { padding: 0 12px; background: none; color: var(--accent); }
+.check { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0 0 20px; font-weight: 400; }
 #rescan { margin-left: -12px; }
 #error { padding: 12px; border: 1px solid currentColor; border-radius: 8px; color: var(--error); }
 ol { margin: 0 0 24px; padding: 0; list-style: none; }
@@ -99,6 +100,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
         <label for="server">SolidPing server</label>
         <input id="server" type="url" inputmode="url" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
       </div>
+      <label class="check"><input id="auto-update" type="checkbox"> Update the device automatically</label>
       <button class="primary">Connect</button>
     </form>
   </section>
@@ -264,7 +266,9 @@ $("form").addEventListener("submit", async event => {
   button.disabled = true;
   try {
     const response = await post("/api/setup",
-      new URLSearchParams({ ssid, password, serverUrl: $("server").value.trim() }));
+      new URLSearchParams({
+        ssid, password, serverUrl: $("server").value.trim(), manualUpdates: $("auto-update").checked ? 0 : 1,
+      }));
     if (response.ok) poll();
     else showError((await response.text()).trim());
   } catch {
@@ -329,6 +333,7 @@ async function start() {
     const status = await (await fetch("/api/status", { cache: "no-store" })).json();
     networks = (await (await fetch("/api/networks")).json()).data;
     $("server").value = status.serverUrl;
+    $("auto-update").checked = !status.manualUpdates;
     $("about").textContent = `${status.board}, firmware ${status.version}`;
     renderNetworks(status.ssid || status.savedSsid);
     if (renderStatus(status)) poll();

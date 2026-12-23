@@ -18,7 +18,9 @@ void settings_init(void)
 void settings_load(settings_t *out)
 {
     // One blob, so that a power cut never leaves a new network with an old password.
-    if (!settings_get_blob("settings", out, sizeof(*out))) {
+    memset(out, 0, sizeof(*out));
+    size_t size = sizeof(*out);
+    if (nvs_get_blob(s_nvs, "settings", out, &size) != ESP_OK) {
         memset(out, 0, sizeof(*out));
         strlcpy(out->server_url, CONFIG_AGENT_DEFAULT_SERVER_URL, sizeof(out->server_url));
     }

@@ -10,10 +10,12 @@ FIRMWARE=$2
 REGISTER=0x600B1034
 
 # The file is an image of the flash from address 0. Between the partition table and the application
-# (partitions.csv) are the settings: that part is not written.
+# (partitions.csv) are the settings: that part is not written. slot.bin makes the board start the
+# application written here, and not the last update it installed itself in the other slot.
 PARTS=$(mktemp -d)
 trap 'rm -rf "$PARTS"' EXIT
 dd if="$FIRMWARE" of="$PARTS/boot.bin" bs=4096 count=9 2>/dev/null
+dd if="$FIRMWARE" of="$PARTS/slot.bin" bs=4096 skip=15 count=2 2>/dev/null
 dd if="$FIRMWARE" of="$PARTS/app.bin" bs=4096 skip=32 2>/dev/null
 
 esptool() { uvx esptool --chip esp32c6 --port "$PORT" "$@"; }
@@ -31,10 +33,10 @@ with serial.Serial(sys.argv[1], 115200, timeout=1, write_timeout=2) as port:
 PY
 sleep 3
 
-if ! esptool --before no-reset --after no-reset write-flash 0x0 "$PARTS/boot.bin" 0x20000 "$PARTS/app.bin"; then
+if ! esptool --before no-reset --after no-reset write-flash 0x0 "$PARTS/boot.bin" 0xf000 "$PARTS/slot.bin" 0x20000 "$PARTS/app.bin"; then
 	echo "The board did not take the flash command, using the USB reset." >&2
 	echo "If it does not start afterwards, unplug it and plug it back in." >&2
-	esptool --after no-reset write-flash 0x0 "$PARTS/boot.bin" 0x20000 "$PARTS/app.bin"
+	esptool --after no-reset write-flash 0x0 "$PARTS/boot.bin" 0xf000 "$PARTS/slot.bin" 0x20000 "$PARTS/app.bin"
 fi
 
 # Leaves download mode: bit 30 cleared and the chip reset in one write. The USB reset of esptool would

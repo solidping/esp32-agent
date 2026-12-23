@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const http = require("node:http");
 const { test, before, after } = require("node:test");
 const { chromium } = require("playwright");
@@ -14,7 +15,26 @@ const CAFE = 'Café "<b>&amp;\\';
 const SHOTS = process.env.SCREENSHOTS;
 const AGENT_UID = "11111111-2222-4333-8444-555555555555";
 
+const UPDATES = "build-qemu/updates";
+
 let browser, page, server;
+
+// The site of the updates. `down` hides it from the board, `downNext` does it after the next
+// download, `corrupt` damages the files.
+const site = { down: true, downNext: false, corrupt: false, looks: 0, downloads: 0 };
+
+function sendUpdate(req, res) {
+  const file = UPDATES + req.url.slice("/update".length);
+  if (file.endsWith(".json")) site.looks++;
+  if (site.down || !fs.existsSync(file)) return res.writeHead(404).end();
+  const content = fs.readFileSync(file);
+  if (file.endsWith(".bin")) {
+    site.downloads++;
+    site.down = site.downNext;
+    if (site.corrupt) content[content.length >> 1] ^= 1;
+  }
+  res.end(content);
+}
 
 // Stand-in for SolidPing's side of the enrollment (server/internal/handlers/agentws/device.go).
 const solidping = { agent: "pending", publicKey: "", badSignatures: 0, badClocks: 0, sockets: [], pongs: 0, firstMessages: [] };
@@ -103,6 +123,37 @@ async function fill({ network, password, url = SERVER }) {
 
 const consoleLog = () => execFileSync("docker", ["logs", "esp32-agent-qemu"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
+const typeOnConsole = line =>
+  execFileSync("docker", ["exec", "esp32-agent-qemu", "sh", "-c", `printf '%s\\n' ${line} > /tmp/in`]);
+
+// Waits for a text on the console, after what was there when the action started.
+async function consoleSays(text, action, seconds = 40) {
+  const start = consoleLog().length;
+  await action();
+  await until(text, () => consoleLog().slice(start).includes(text), seconds);
+}
+
+// The firmware under test with another version, published like a release. Its checksum and hash are those
+// that esptool writes.
+function publish(version, seed = 1) {
+  const flash = fs.readFileSync("dist/solidping-esp32-agent-qemu.bin");
+  const app = flash.subarray(0x20000);
+  const xor = bytes => bytes.reduce((a, b) => a ^ b, 0);
+  const field = app.subarray(0x30, 0x50);
+  const before = xor(field);
+  field.fill(0).write(version);
+  app[app.length - 33] ^= before ^ xor(field);
+  crypto.createHash("sha256").update(app.subarray(0, -32)).digest().copy(app, app.length - 32);
+  fs.writeFileSync("build-qemu/published.bin", flash);
+  const key = crypto.createPrivateKey({
+    key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.alloc(32, seed)]),
+    format: "der",
+    type: "pkcs8",
+  });
+  execFileSync("node", ["scripts/publish.mjs", UPDATES, "qemu", "build-qemu/published.bin"],
+    { env: { ...process.env, UPDATE_KEY: key.export({ type: "pkcs8", format: "pem" }) } });
+}
+
 async function until(what, done, seconds = 20) {
   for (let i = 0; i < seconds * 10; i++) {
     if (done()) return;
@@ -116,6 +167,7 @@ const shot = async name => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.pn
 before(async () => {
   server = http.createServer((req, res) => {
     if (req.url === "/api/v1/agent/enroll-device" && req.method === "POST") return enroll(req, res);
+    if (req.url.startsWith("/update/")) return sendUpdate(req, res);
     // Another address of the same server, as http://solidping.io is.
     if (req.url === "/old/api/mgmt/version") return res.writeHead(301, { Location: `${SERVER}/api/mgmt/version` }).end();
     if (req.url !== "/api/mgmt/version") return res.writeHead(404).end();
@@ -276,13 +328,50 @@ test("the device code is the one the server computes", () => {
   assert.equal(deviceCode("11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="), "S7Y2-Y5FJ-4G0P");
 });
 
+test("the board looks for an update after its start", () => {
+  // It was restarted by the test of the setup, and the first look comes 5 seconds later.
+  assert.ok(site.looks > 0);
+  assert.ok(consoleLog().includes("update: no usable answer, HTTP status 404"));
+});
+
+test("an update that is not signed, or damaged, is refused", async () => {
+  site.down = false;
+  publish("0.9.1", 2);
+  await consoleSays("version 0.9.1 refused: wrong signature", () => typeOnConsole("update"));
+  assert.equal(site.downloads, 0);
+
+  publish("0.9.1");
+  site.corrupt = true;
+  await consoleSays("the download failed", () => typeOnConsole("update"));
+  assert.equal(site.downloads, 1);
+  site.corrupt = false;
+});
+
+test("an update is installed, and kept because it works", async () => {
+  solidping.agent = "approved";
+  await consoleSays("version 0.9.1 works, it is kept", () => typeOnConsole("update"));
+  await until("the server learns the new version", () => solidping.description.version === "0.9.1");
+  await consoleSays("version 0.9.1 is up to date", () => typeOnConsole("update"));
+});
+
+test("an update that does not work is given up, and not installed again", async () => {
+  publish("0.9.2");
+  site.downNext = true;
+  await consoleSays("going back to the previous one", () => typeOnConsole("update"));
+  await consoleSays("connected to SolidPing", () => {});
+  assert.equal(solidping.description.version, "0.9.1");
+  site.down = site.downNext = false;
+  await consoleSays("version 0.9.2 did not work on this board", () => typeOnConsole("update"));
+});
+
+test("an update that restarts before it proved to work is given up", async () => {
+  publish("0.9.3");
+  site.downNext = true;
+  await consoleSays("App version:      0.9.3", () => typeOnConsole("update"));
+  await consoleSays("App version:      0.9.1", () => execFileSync("docker", ["restart", "-t", "0", "esp32-agent-qemu"]));
+});
+
 test("the console refuses an unknown command and restarts on \"flash\"", async () => {
-  const send = line => execFileSync("docker", ["exec", "esp32-agent-qemu", "sh", "-c", `printf '%s\\n' ${line} > /tmp/in`]);
-  const waitFor = async text => {
-    await until(text, () => consoleLog().includes(text), 5);
-  };
-  send("reboot");
-  await waitFor("unknown command, try: flash");
-  send("flash");
-  await waitFor("restarting in download mode");
+  await consoleSays("unknown command, try: flash", () => typeOnConsole("reboot"), 5);
+  await consoleSays("restarting in download mode", () => typeOnConsole("flash"), 5);
 });

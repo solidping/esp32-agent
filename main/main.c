@@ -14,6 +14,7 @@
 #include "lights.h"
 #include "settings.h"
 #include "setup.h"
+#include "update.h"
 #include "wifi.h"
 
 #define TICK_MS 50
@@ -54,8 +55,10 @@ static void handle_console(void)
             fflush(stdout);
             vTaskDelay(pdMS_TO_TICKS(100));
             board_restart_to_flash();
+        } else if (strcmp(line, "update") == 0) {
+            update_request();
         } else if (line[0] != '\0') {
-            printf("unknown command, try: flash\n");
+            printf("unknown command, try: flash, update\n");
         }
     }
     clearerr(stdin);
@@ -105,6 +108,7 @@ void app_main(void)
     identity_init(); // after the radio, see identity.h
     setup_init();
     connection_init();
+    update_init();
     ESP_LOGI(TAG, CONFIG_AGENT_BOARD_NAME ", device code %s", identity_device_code());
 
     settings_t settings;
