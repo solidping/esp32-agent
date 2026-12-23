@@ -61,7 +61,7 @@ ol li.ok::before { content: "✓"; }
 @media (prefers-reduced-motion: reduce) { ol li.now::before { animation: none; } }
 .code {
   display: block; margin: 0 0 20px; padding: 20px 8px; border-radius: 8px; background: var(--tint);
-  color: var(--heading); font: 600 34px/1.2 ui-monospace, Menlo, monospace; text-align: center;
+  color: var(--heading); font: 600 min(34px, 8vw)/1.2 ui-monospace, Menlo, monospace; text-align: center;
   user-select: all; -webkit-user-select: all;
 }
 .note { color: var(--muted); font-size: 14px; }
@@ -110,12 +110,11 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
   </section>
 
   <section id="done-view" hidden>
-    <h1 tabindex="-1">Device connected</h1>
+    <h1 tabindex="-1">Approve this device</h1>
     <p id="summary"></p>
     <label for="code">Device code</label>
     <output class="code" id="code"></output>
-    <p>Write it down: you type it in SolidPing to approve this device.</p>
-    <p class="note">Prototype: SolidPing does not accept device codes yet.</p>
+    <p>Write it down. In SolidPing, open Organization, Private locations, Register an agent, and type this code.</p>
     <button class="primary" id="finish">Finish and close the hotspot</button>
   </section>
 

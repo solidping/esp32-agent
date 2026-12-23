@@ -27,6 +27,8 @@ void setup_open(void);
 // Closes both, then goes back to the saved network.
 void setup_close(void);
 bool setup_is_open(void);
+// The board may talk to SolidPing: no setup is open, or it is done and the page only shows the result.
+bool setup_lets_connect(void);
 
 // Tries the settings in the background and saves them only if both the network and the server
 // answer. Returns false while a previous try runs.

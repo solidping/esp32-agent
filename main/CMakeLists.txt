@@ -5,8 +5,9 @@ else()
 endif()
 
 idf_component_register(
-    SRCS main.c board.c dns.c identity.c portal.c server_check.c settings.c setup.c ${wifi_src}
+    SRCS main.c board.c connection.c dns.c http.c identity.c portal.c server_check.c settings.c setup.c ${wifi_src}
     INCLUDE_DIRS .
     PRIV_REQUIRES esp_app_format esp_driver_gpio esp_eth esp_event esp_http_client esp_http_server
-                  esp_netif esp_timer esp_wifi lwip mbedtls nvs_flash esp-tls
+                  esp_netif esp_timer esp_wifi http_parser lwip mbedtls monocypher nvs_flash
+                  esp-tls tcp_transport
     EMBED_TXTFILES index.html)

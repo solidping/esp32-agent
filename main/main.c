@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "connection.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -83,7 +84,15 @@ static bool led_state(uint32_t now_ms, uint32_t held_ms)
     if (setup_is_open()) {
         return now_ms / 1000 % 2; // slow blink: waiting for a phone
     }
-    return wifi_is_online() || now_ms / 250 % 2; // steady: online, fast blink: joining
+    switch (connection_state()) {
+    case CONNECTION_ONLINE:
+        return true; // steady
+    case CONNECTION_PENDING:
+    case CONNECTION_REFUSED:
+        return now_ms / 150 % 10 == 0 || now_ms / 150 % 10 == 2; // two flashes: look in SolidPing
+    default:
+        return now_ms / 250 % 2; // fast blink: joining
+    }
 }
 
 void app_main(void)
@@ -95,6 +104,7 @@ void app_main(void)
     wifi_init();
     identity_init(); // after the radio, see identity.h
     setup_init();
+    connection_init();
     ESP_LOGI(TAG, CONFIG_AGENT_BOARD_NAME ", device code %s", identity_device_code());
 
     settings_t settings;

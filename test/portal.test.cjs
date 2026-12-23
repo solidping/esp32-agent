@@ -2,6 +2,7 @@
 // main/wifi_fake.c, the rest is the real firmware.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
+const crypto = require("node:crypto");
 const http = require("node:http");
 const { test, before, after } = require("node:test");
 const { chromium } = require("playwright");
@@ -11,8 +12,53 @@ const SERVER = "http://10.0.2.2:4071"; // this machine, seen from QEMU
 const PASSWORD = 'p@ss +&=%"é';
 const CAFE = 'Café "<b>&amp;\\';
 const SHOTS = process.env.SCREENSHOTS;
+const AGENT_UID = "11111111-2222-4333-8444-555555555555";
 
 let browser, page, server;
+
+// Stand-in for SolidPing's side of the enrollment (server/internal/handlers/agentws/device.go).
+const solidping = { agent: "pending", publicKey: "", badSignatures: 0, badClocks: 0, sockets: [], pongs: 0 };
+
+function signed(req, body, key = solidping.publicKey) {
+  const { "x-sp-timestamp": timestamp, "x-sp-nonce": nonce, "x-sp-signature": signature } = req.headers;
+  if (Math.abs(Date.now() - Date.parse(timestamp)) > 300_000) return !++solidping.badClocks;
+  const hash = crypto.createHash("sha256").update(body).digest("hex");
+  const jwk = { kty: "OKP", crv: "Ed25519", x: Buffer.from(key, "base64").toString("base64url") };
+  const valid = crypto.verify(null, Buffer.from(`v2|${req.method}|${req.url}|${timestamp}|${nonce}|${hash}`),
+    crypto.createPublicKey({ key: jwk, format: "jwk" }), Buffer.from(signature, "base64"));
+  return valid || !++solidping.badSignatures;
+}
+
+async function enroll(req, res) {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const { ed25519PublicKey } = JSON.parse(body);
+  if (!signed(req, body, ed25519PublicKey)) return res.writeHead(401).end("{}");
+  solidping.publicKey = ed25519PublicKey;
+  const status = { pending: 202, approved: 200, revoked: 403 }[solidping.agent];
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ status: solidping.agent, ...(status === 200 && { agentUid: AGENT_UID }) }));
+}
+
+function deviceCode(publicKey) {
+  const bits = BigInt("0x" + crypto.createHash("sha256").update(publicKey).digest("hex").slice(0, 15));
+  return Array.from({ length: 12 }, (_, i) => "0123456789ABCDEFGHJKMNPQRSTVWXYZ"[Number(bits >> BigInt(55 - 5 * i) & 31n)])
+    .join("").match(/.{4}/g).join("-");
+}
+
+function openSocket(req, socket) {
+  socket.on("error", () => {});
+  if (solidping.agent !== "approved" || req.url !== "/api/v1/agent/ws" || req.headers["x-sp-agent-uid"] !== AGENT_UID || !signed(req, "")) {
+    return socket.end("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+  }
+  const accept = crypto.createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  // A message longer than the board's buffer, then a ping.
+  const text = Buffer.from(JSON.stringify({ type: "hello", padding: "x".repeat(3000) }));
+  socket.write(Buffer.concat([Buffer.from([0x81, 126, text.length >> 8, text.length & 255]), text, Buffer.from([0x89, 2, 0x68, 0x69])]));
+  socket.on("data", data => { if (data[0] === 0x8a) solidping.pongs++; });
+  solidping.sockets.push(socket);
+}
 
 const status = async () => (await fetch(`${BOARD}/api/status`)).json();
 
@@ -34,14 +80,27 @@ async function fill({ network, password, url = SERVER }) {
   await page.getByRole("button", { name: "Connect" }).click();
 }
 
+const consoleLog = () => execFileSync("docker", ["logs", "esp32-agent-qemu"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+
+async function until(what, done, seconds = 20) {
+  for (let i = 0; i < seconds * 10; i++) {
+    if (done()) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.fail(what);
+}
+
 const shot = async name => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 
 before(async () => {
   server = http.createServer((req, res) => {
+    if (req.url === "/api/v1/agent/enroll-device" && req.method === "POST") return enroll(req, res);
+    // Another address of the same server, as http://solidping.io is.
+    if (req.url === "/old/api/mgmt/version") return res.writeHead(301, { Location: `${SERVER}/api/mgmt/version` }).end();
     if (req.url !== "/api/mgmt/version") return res.writeHead(404).end();
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ version: "0.71.0", commit: "abc" }));
-  }).listen(4071);
+  }).on("upgrade", openSocket).listen(4071);
   await waitForBoard();
   browser = await chromium.launch();
   page = await browser.newPage({ viewport: { width: 375, height: 760 }, deviceScaleFactor: 2 });
@@ -50,6 +109,8 @@ before(async () => {
 after(async () => {
   await browser?.close();
   server?.close();
+  server?.closeAllConnections();
+  for (const socket of solidping.sockets) socket.destroy();
 });
 
 test("a phone's probe is sent to the setup page", async () => {
@@ -115,40 +176,64 @@ test("each failure says what to fix, and keeps what was typed", async () => {
   assert.equal((await status()).savedSsid, "", "nothing is saved before everything works");
 });
 
-test("a good setup shows the device code and survives a restart", async () => {
-  await fill({ network: CAFE, password: PASSWORD, url: SERVER + "/" });
+test("a good setup shows the device code, and the board connects once it is approved", async () => {
+  await fill({ network: CAFE, password: PASSWORD, url: SERVER + "/old/" });
   await page.getByText(`Joining “${CAFE}”`).waitFor();
   await shot("3-progress");
-  await page.getByRole("heading", { name: "Device connected" }).waitFor();
+  await page.getByRole("heading", { name: "Approve this device" }).waitFor();
   await page.getByText(`reaches SolidPing 0.71.0 at ${SERVER}.`).waitFor();
   const code = await page.getByLabel("Device code").textContent();
-  assert.match(code, /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+  assert.match(code, /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$/);
+  const codeBox = await page.getByLabel("Device code").evaluate(e => [e.scrollWidth, e.clientWidth, e.clientHeight]);
+  assert.ok(codeBox[0] <= codeBox[1] && codeBox[2] < 90, "the code fits on one line");
   await shot("4-done");
 
   const saved = await status();
   assert.equal(saved.savedSsid, CAFE);
-  assert.equal(saved.serverUrl, SERVER);
+  assert.equal(saved.serverUrl, SERVER, "the address after the redirect is kept");
+
+  await until("the board asks for its approval", () => solidping.publicKey);
+  assert.equal(code, deviceCode(solidping.publicKey));
+  assert.equal(solidping.sockets.length, 0, "no connection before the approval");
+  solidping.agent = "approved";
+  await until("the board connects", () => solidping.sockets.length === 1);
+  await until("the board answers a ping", () => solidping.pongs === 1);
+  await until("the board says so", () => consoleLog().includes("connected to SolidPing"));
 
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("heading", { name: "Setup finished" }).waitFor();
   await new Promise(resolve => setTimeout(resolve, 4000));
   await assert.rejects(fetch(`${BOARD}/api/status`, { signal: AbortSignal.timeout(2000) }), "the page is closed");
 
-  const bootLogs = () => execFileSync("docker", ["logs", "esp32-agent-qemu"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
-    .match(/device code \S{9}/g) ?? [];
+  const bootLogs = () => consoleLog().match(/device code \S{14}/g) ?? [];
   execFileSync("docker", ["restart", "-t", "0", "esp32-agent-qemu"]);
   for (let i = 0; i < 40 && bootLogs().length < 2; i++) await new Promise(resolve => setTimeout(resolve, 500));
   assert.deepEqual(bootLogs(), [`device code ${code}`, `device code ${code}`]);
   await assert.rejects(fetch(`${BOARD}/api/status`, { signal: AbortSignal.timeout(2000) }),
     "a board that is set up opens no hotspot");
+  await until("the board connects again by itself", () => solidping.sockets.length === 2);
+  assert.ok(solidping.badClocks > 0, "the board had no clock after its restart, and set it from the answer");
+  assert.equal(solidping.badSignatures, 0);
+});
+
+test("a lost connection comes back, and a revoked board says so", async () => {
+  solidping.sockets.at(-1).destroy();
+  await until("the board connects again", () => solidping.sockets.length === 3);
+
+  solidping.agent = "revoked";
+  solidping.sockets.at(-1).destroy();
+  await until("the board learns it was revoked", () => consoleLog().includes("this agent was revoked in SolidPing"));
+});
+
+test("the device code is the one the server computes", () => {
+  // Same vector as TestDeviceCode in SolidPing.
+  assert.equal(deviceCode("11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="), "S7Y2-Y5FJ-4G0P");
 });
 
 test("the console refuses an unknown command and restarts on \"flash\"", async () => {
   const send = line => execFileSync("docker", ["exec", "esp32-agent-qemu", "sh", "-c", `printf '%s\\n' ${line} > /tmp/in`]);
-  const logs = () => execFileSync("docker", ["logs", "esp32-agent-qemu"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const waitFor = async text => {
-    for (let i = 0; i < 20 && !logs().includes(text); i++) await new Promise(resolve => setTimeout(resolve, 250));
-    assert.ok(logs().includes(text), text);
+    await until(text, () => consoleLog().includes(text), 5);
   };
   send("reboot");
   await waitFor("unknown command, try: flash");
