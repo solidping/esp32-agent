@@ -33,15 +33,18 @@ If the board is not found, hold its button while plugging it in.
 
 ## Set it up
 
-1. Join the `SolidPing-XXXX` hotspot with the phone. The setup page opens by itself on most phones,
-   otherwise open <http://192.168.71.1>.
-2. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, check the server URL.
-3. The page says whether the network and the server answer, then shows the device code.
-   Tap **Copy the link and continue**: the hotspot closes.
-4. Once the phone is back online and reaches the server, the page shows **Enroll now**. Tap it, choose the
-   location and add the device. If the page closed with the hotspot, paste the copied link in a browser.
-   Typing the code in Organization, Private locations, Register an agent does the same. The board connects
-   within a few seconds. After 15 minutes without an approval it asks once a minute.
+1. In SolidPing, on the phone: Organization, Private locations, **Register an agent**. Choose the location,
+   then **Get a setup code** and copy it.
+2. Join the `SolidPing-XXXX` hotspot. The setup page opens by itself on most phones, otherwise open
+   <http://192.168.71.1>.
+3. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, paste the setup code and tap
+   **Connect**. The page says when the board is connected to SolidPing. **Finish** closes the hotspot, and
+   the window with it on most phones.
+
+Without a setup code, check the server URL instead. The page then shows the board's device code and copies a
+link: paste it in a browser to approve the board. Typing the code in **Register an agent** does the same.
+Until then the board asks every 5 seconds for 10 minutes, then twice as long after each refusal, up to a day.
+Press its button to ask at once.
 
 The device code never changes. To see it again, hold the button for 5 seconds and join the hotspot.
 
@@ -51,15 +54,20 @@ Settings are saved only when both the network and the server answer. The USB con
 | Blue LED | |
 |---|---|
 | Slow blink (1 s) | Waiting for the Wi-Fi: the setup is not done, or the network is out of reach |
-| Fast blink | On the Wi-Fi, waiting for SolidPing: type the device code. Also when the server does not answer, the agent was revoked, or the plan has no room for it: the console tells which. |
+| Fast blink | On the Wi-Fi, waiting for SolidPing: approve the device code. Also when the server does not answer, the agent was revoked, or the plan has no room for it: the console tells which. |
 | 1 flash | The connection was lost |
 | 2 flashes | The Wi-Fi is connected, for the first time or again |
 | 3 flashes, then off | Connected to SolidPing |
 
-The colour LED is dim green while the board is connected to SolidPing, dim red otherwise.
+| Colour LED (dim) | |
+|---|---|
+| Red | No Wi-Fi, or the setup is under way |
+| Yellow | On the Wi-Fi, not connected to SolidPing: not approved yet, or the server does not answer |
+| Green | Connected to SolidPing |
 
 | Button | |
 |---|---|
+| Press | Ask SolidPing again now, instead of waiting for the next try |
 | Hold 5 s (blue LED steady), release | Open the hotspot again. The settings and the device code are kept. It closes after 10 idle minutes. |
 | Hold 15 s (blue LED flickers), release | Erase everything, device code included |
 

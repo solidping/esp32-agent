@@ -9,6 +9,7 @@
 #define SSID_MAX 32
 #define PASSWORD_MAX 64
 #define SERVER_URL_MAX 200
+#define TOKEN_MAX 100
 
 // What the phone gives the board. An empty ssid means "not set up yet".
 typedef struct {
@@ -17,6 +18,8 @@ typedef struct {
     char server_url[SERVER_URL_MAX + 1];
     // New fields go at the end, and 0 must be their default: a board keeps the settings an older firmware saved.
     bool manual_updates;
+    // From the setup code, empty without one. Forgotten once the server answered to it.
+    char enrollment_token[TOKEN_MAX + 1];
 } settings_t;
 
 void settings_init(void);

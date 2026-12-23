@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "backoff.h"
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
@@ -30,10 +31,6 @@
 
 #define TIMEOUT_MS 10000
 #define POLL_MS 1000
-// Somebody is probably typing the code just after the setup, not days later.
-#define PENDING_DELAY_MS 5000
-#define PENDING_FAST_US (15LL * 60 * 1000 * 1000)
-#define SLOW_DELAY_MS 60000
 #define RETRY_MIN_MS 2000
 #define RETRY_MAX_MS (5 * 60 * 1000)
 // The server sends a ping every 25 s.
@@ -48,10 +45,34 @@ static const char *TAG = "connection";
 
 static volatile connection_state_t s_state;
 static char s_agent_uid[AGENT_UID_LEN + 1]; // empty until the server gives it
+static volatile token_answer_t s_token_answer;
+static volatile bool s_retry_now;
+static int s_refused_delay_ms; // 0: the server refuses nothing
+static int64_t s_refused_since;
 
 connection_state_t connection_state(void)
 {
     return s_state;
+}
+
+token_answer_t connection_token_answer(void)
+{
+    return s_token_answer;
+}
+
+void connection_retry(void)
+{
+    s_retry_now = true;
+}
+
+static int refused_delay(void)
+{
+    int64_t now = esp_timer_get_time();
+    if (s_refused_delay_ms == 0) {
+        s_refused_since = now;
+    }
+    s_refused_delay_ms = backoff_refused_ms(s_refused_delay_ms, (now - s_refused_since) / 1000);
+    return s_refused_delay_ms;
 }
 
 static bool may_run(void)
@@ -67,14 +88,27 @@ static void set_state(connection_state_t state, const char *reason)
     s_state = state;
 }
 
+// A token enrolls one board once: it is of no use after the server's answer.
+static void forget_token(settings_t *settings, token_answer_t answer)
+{
+    if (settings->enrollment_token[0] != '\0') {
+        s_token_answer = answer;
+        memset(settings->enrollment_token, 0, sizeof(settings->enrollment_token));
+        settings_save(settings);
+    }
+}
+
 // Asks the server who this board is. Returns how long to wait before the next step, 0 when s_agent_uid
 // is known, -1 for the usual delay after an error.
-static int enroll(const char *server_url)
+static int enroll(settings_t *settings)
 {
     static http_answer_t answer;
-    char body[384];
-    snprintf(body, sizeof(body), "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\"," DESCRIPTION "}",
-             identity_public_key(), setup_hotspot_name(), esp_app_get_description()->version);
+    const char *server_url = settings->server_url;
+    char body[384 + TOKEN_MAX];
+    snprintf(body, sizeof(body),
+             "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\",\"enrollmentToken\":\"%s\"," DESCRIPTION "}",
+             identity_public_key(), setup_hotspot_name(), settings->enrollment_token,
+             esp_app_get_description()->version);
 
     if (!http_post_signed(server_url, ENROLL_PATH, body, &answer)) {
         set_state(CONNECTION_OFFLINE, "the server does not answer");
@@ -90,21 +124,26 @@ static int enroll(const char *server_url)
     switch (answer.status) {
     case 200:
         if (json_text(answer.body, "agentUid", s_agent_uid, sizeof(s_agent_uid))) {
+            forget_token(settings, TOKEN_ACCEPTED);
             return 0;
         }
         break;
     case 202:
+        if (settings->enrollment_token[0] != '\0') {
+            ESP_LOGW(TAG, "the setup code expired or was already used");
+            forget_token(settings, TOKEN_REFUSED);
+        }
         if (s_state != CONNECTION_PENDING) {
             ESP_LOGI(TAG, "type the code %s in SolidPing to approve this board", identity_device_code());
         }
         s_state = CONNECTION_PENDING;
-        return esp_timer_get_time() < PENDING_FAST_US ? PENDING_DELAY_MS : SLOW_DELAY_MS;
+        return refused_delay();
     case 402:
-        set_state(CONNECTION_REFUSED, "approved, but the plan has no room for another agent");
-        return SLOW_DELAY_MS;
+        set_state(CONNECTION_NO_ROOM, "approved, but the plan has no room for another agent");
+        return refused_delay();
     case 403:
-        set_state(CONNECTION_REFUSED, "this agent was revoked in SolidPing");
-        return SLOW_DELAY_MS;
+        set_state(CONNECTION_REVOKED, "this agent was revoked in SolidPing");
+        return refused_delay();
     case 404:
     case 405: // what SolidPing answers to a POST on an address it does not know
         ESP_LOGW(TAG, "this SolidPing server does not accept devices, it needs version 0.78 or later");
@@ -215,9 +254,13 @@ static bool run_socket(const char *server_url)
 // Many boards must not come back at the same instant after an outage of the server.
 static void wait_with_jitter(int delay_ms)
 {
-    int64_t end = esp_timer_get_time() + (delay_ms + (int)(esp_random() % (delay_ms / 4 + 1))) * 1000LL;
-    while (may_run() && esp_timer_get_time() < end) {
+    int64_t end = esp_timer_get_time() + (delay_ms - (int)(esp_random() % (delay_ms / 4 + 1))) * 1000LL;
+    while (may_run() && !s_retry_now && esp_timer_get_time() < end) {
         vTaskDelay(pdMS_TO_TICKS(200));
+    }
+    if (s_retry_now) {
+        s_retry_now = false;
+        s_refused_delay_ms = 0;
     }
 }
 
@@ -228,19 +271,22 @@ static void run(void *arg)
     while (true) {
         if (!may_run()) {
             s_state = CONNECTION_OFFLINE;
+            s_token_answer = TOKEN_UNKNOWN;
             s_agent_uid[0] = '\0'; // the setup may choose another server
             retry_ms = RETRY_MIN_MS;
+            s_refused_delay_ms = 0;
             vTaskDelay(pdMS_TO_TICKS(200));
             continue;
         }
         settings_load(&settings);
-        int delay_ms = s_agent_uid[0] != '\0' ? 0 : enroll(settings.server_url);
+        int delay_ms = s_agent_uid[0] != '\0' ? 0 : enroll(&settings);
         if (delay_ms > 0) {
             retry_ms = RETRY_MIN_MS;
             wait_with_jitter(delay_ms);
             continue;
         }
         if (delay_ms == 0) {
+            s_refused_delay_ms = 0;
             int64_t start = esp_timer_get_time();
             bool accepted = run_socket(settings.server_url);
             if (accepted && esp_timer_get_time() - start >= STABLE_US) {

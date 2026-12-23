@@ -75,6 +75,8 @@ static void handle_button(uint32_t held_ms, bool released)
         esp_restart();
     } else if (held_ms >= HOLD_SETUP_MS) {
         setup_open();
+    } else {
+        connection_retry();
     }
 }
 
@@ -87,6 +89,20 @@ static bool blue_led(uint32_t now_ms, uint32_t held_ms, link_t link)
         return true; // release now: setup
     }
     return lights_blue(now_ms, link);
+}
+
+static void rgb_led(link_t link)
+{
+    switch (link) {
+    case LINK_SERVER:
+        board_rgb(0, RGB_LOW, 0);
+        break;
+    case LINK_WIFI:
+        board_rgb(RGB_LOW, RGB_LOW * 2 / 3, 0); // yellow: with as much green as red it looks green
+        break;
+    default:
+        board_rgb(RGB_LOW, 0, 0);
+    }
 }
 
 static link_t current_link(void)
@@ -128,7 +144,7 @@ void app_main(void)
         held = pressed ? held + TICK_MS : 0;
         link_t link = current_link();
         board_led(blue_led(now, held, link));
-        board_rgb(link == LINK_SERVER ? 0 : RGB_LOW, link == LINK_SERVER ? RGB_LOW : 0, 0);
+        rgb_led(link);
         setup_tick();
         handle_console();
         if (setup_is_open() && (last_banner == 0 || now - last_banner >= BANNER_MS)) {

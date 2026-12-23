@@ -37,7 +37,7 @@ function sendUpdate(req, res) {
 }
 
 // Stand-in for SolidPing's side of the enrollment (server/internal/handlers/agentws/device.go).
-const solidping = { agent: "pending", publicKey: "", badSignatures: 0, badClocks: 0, sockets: [], pongs: 0, firstMessages: [] };
+const solidping = { agent: "pending", token: "", tokens: [], publicKey: "", badSignatures: 0, badClocks: 0, sockets: [], pongs: 0, firstMessages: [] };
 
 function signed(req, body, key = solidping.publicKey) {
   const { "x-sp-timestamp": timestamp, "x-sp-nonce": nonce, "x-sp-signature": signature } = req.headers;
@@ -52,10 +52,12 @@ function signed(req, body, key = solidping.publicKey) {
 async function enroll(req, res) {
   let body = "";
   for await (const chunk of req) body += chunk;
-  const { ed25519PublicKey, name, ...description } = JSON.parse(body);
+  const { ed25519PublicKey, name, enrollmentToken, ...description } = JSON.parse(body);
   if (!signed(req, body, ed25519PublicKey)) return res.writeHead(401).end("{}");
   if (!description.software || !description.checkTypes || !description.capabilities) return res.writeHead(400).end("{}");
   Object.assign(solidping, { publicKey: ed25519PublicKey, description });
+  if (enrollmentToken) solidping.tokens.push(enrollmentToken);
+  if (enrollmentToken && enrollmentToken === solidping.token) Object.assign(solidping, { agent: "approved", token: "" });
   const status = { pending: 202, approved: 200, revoked: 403 }[solidping.agent];
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify({ status: solidping.agent, ...(status === 200 && { agentUid: AGENT_UID }) }));
@@ -114,10 +116,13 @@ async function waitForBoard() {
   throw new Error("the board does not answer");
 }
 
-async function fill({ network, password, url = SERVER }) {
+async function fill({ network, password, url = SERVER, setupCode = "" }) {
   await page.getByRole("radio", { name: network }).check();
   if (password !== undefined) await page.getByLabel("Wi-Fi password").fill(password);
-  await page.getByLabel("SolidPing server").fill(url);
+  await page.getByLabel("Setup code").fill(setupCode);
+  if (!setupCode.includes("#spe_")) await page.getByLabel("SolidPing server").fill(url);
+  assert.equal(await page.getByLabel("SolidPing server").isHidden(), setupCode.includes("#spe_"));
+  await shot(setupCode ? "1-form-code" : "1-form-filled");
   await page.getByRole("button", { name: "Connect" }).click();
 }
 
@@ -213,6 +218,8 @@ test("bad values are refused by the board itself", async () => {
   assert.deepEqual(await send({ serverUrl: "ftp://acme.com" }), [400, "invalidServerUrl"]);
   assert.deepEqual(await send({ serverUrl: "https://" }), [400, "invalidServerUrl"]);
   assert.deepEqual(await send({ serverUrl: "https://acme.com/?a" }), [400, "invalidServerUrl"]);
+  assert.deepEqual(await send({ enrollmentToken: 'spe_"' }), [400, "invalidSetupCode"]);
+  assert.deepEqual(await send({ enrollmentToken: "x".repeat(101) }), [400, "invalidSetupCode"]);
   assert.equal((await send({ serverUrl: "https://" + "a".repeat(2000) }))[0], 400);
   assert.equal((await status()).phase, "idle");
 });
@@ -245,16 +252,20 @@ test("each failure says what to fix, and keeps what was typed", async () => {
   await page.getByRole("button", { name: "Connect" }).click();
   await page.getByText("“nowhere” was not found").waitFor();
 
+  await fill({ network: "acme-home", password: PASSWORD, setupCode: "TYEX-2KEB-TNBN" });
+  await page.getByText("This is not a setup code").waitFor();
+
   await fill({ network: "acme-home", password: PASSWORD, url: "http://10.0.2.2:4072" });
   await page.getByText("no SolidPing server answers at http://10.0.2.2:4072").waitFor({ timeout: 20000 });
   assert.equal((await status()).savedSsid, "", "nothing is saved before everything works");
 });
 
-test("a good setup shows the device code, and the board connects once it is approved", async () => {
-  await fill({ network: CAFE, password: PASSWORD, url: SERVER + "/old/" });
+test("without a usable setup code, the page shows the device code and copies the approval link", async () => {
+  await fill({ network: CAFE, password: PASSWORD, setupCode: `${SERVER}/old#spe_${"0".repeat(64)}` });
   await page.getByText(`Joining “${CAFE}”`).waitFor();
   await shot("3-progress");
   await page.getByRole("heading", { name: "Approve this device" }).waitFor();
+  await page.getByText("The setup code expired or was already used").waitFor();
   await page.getByText(`reaches SolidPing 0.71.0 at ${SERVER}.`).waitFor();
   const code = await page.getByLabel("Device code").textContent();
   assert.match(code, /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){2}$/);
@@ -271,30 +282,38 @@ test("a good setup shows the device code, and the board connects once it is appr
   await until("the board asks for its approval", () => solidping.publicKey);
   assert.equal(code, deviceCode(solidping.publicKey));
   assert.equal(solidping.sockets.length, 0, "no connection before the approval");
-  solidping.agent = "approved";
-  await until("the board connects", () => solidping.sockets.length === 1);
-  await until("the board answers a ping", () => solidping.pongs === 1);
-  await until("the board says so", () => consoleLog().includes("connected to SolidPing"));
+  assert.deepEqual([...new Set(solidping.tokens)], [`spe_${"0".repeat(64)}`]);
+  assert.equal(saved.setupCode, "refused");
 
-  // The phone reaches the server only some time after the hotspot is closed. Before that, an answer
-  // proves nothing: it may come from the board.
-  let online = true;
-  await page.route(`${SERVER}/api/mgmt/version`, route => online ? route.fulfill({ body: "{}" }) : route.abort());
-  await page.getByRole("button", { name: "Copy the link and continue" }).click();
-  await page.getByText("Closing the hotspot").waitFor();
+  // The hotspot stays open for the next test.
+  await page.route("**/api/finish", route => route.fulfill({ body: "" }));
+  await page.getByRole("button", { name: "Copy the link" }).click();
+  await page.getByRole("heading", { name: "Now open your browser" }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), link);
-  const enroll = page.getByRole("link", { name: "Enroll now" });
-  assert.ok(await enroll.isHidden(), "not while the hotspot is open");
-  online = false;
-  await page.getByText("Waiting for your phone").waitFor();
-  assert.ok(await enroll.isHidden(), "not before the server answers");
-  await shot("5-waiting");
-  online = true;
-  await enroll.waitFor();
-  assert.equal(await enroll.getAttribute("href"), link);
-  await shot("6-enroll");
+  await shot("5-copied");
+  await page.unroute("**/api/finish");
+});
+
+test("with a setup code, the board is connected before the hotspot closes", async () => {
+  solidping.token = `spe_${"a1".repeat(32)}`;
+  await page.reload();
+  await page.getByRole("heading", { name: "Approve this device" }).waitFor();
+  await page.getByRole("button", { name: "Change the settings" }).click();
+  await fill({ network: CAFE, password: PASSWORD, setupCode: `${SERVER}#${solidping.token}` });
+  await page.getByText("Connecting to SolidPing").waitFor();
+  await shot("6-connecting");
+  await page.getByRole("heading", { name: "The device is connected" }).waitFor({ timeout: 20000 });
+  await shot("7-connected");
+  assert.equal(solidping.sockets.length, 1);
+  await until("the board answers a ping", () => solidping.pongs === 1);
+  assert.equal((await status()).setupCode, "accepted");
+  const code = (await status()).deviceCode;
+
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("heading", { name: "The device is ready" }).waitFor();
   await new Promise(resolve => setTimeout(resolve, 4000));
   await assert.rejects(fetch(`${BOARD}/api/status`, { signal: AbortSignal.timeout(2000) }), "the page is closed");
+  const sent = solidping.tokens.length;
 
   const bootLogs = () => consoleLog().match(/device code \S{14}/g) ?? [];
   execFileSync("docker", ["restart", "-t", "0", "esp32-agent-qemu"]);
@@ -303,6 +322,7 @@ test("a good setup shows the device code, and the board connects once it is appr
   await assert.rejects(fetch(`${BOARD}/api/status`, { signal: AbortSignal.timeout(2000) }),
     "a board that is set up opens no hotspot");
   await until("the board connects again by itself", () => solidping.sockets.length === 2);
+  assert.equal(solidping.tokens.length, sent, "the token is forgotten once it was used");
   assert.ok(solidping.badClocks > 0, "the board had no clock after its restart, and set it from the answer");
   assert.equal(solidping.badSignatures, 0);
 

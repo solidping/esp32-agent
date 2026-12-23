@@ -22,6 +22,7 @@ build:
 test:
 	mkdir -p build-host
 	cc -Wall -Werror -Imain -o build-host/lights test/lights_test.c main/lights.c && build-host/lights
+	cc -Wall -Werror -Imain -o build-host/backoff test/backoff_test.c main/backoff.c && build-host/backoff
 	$(MAKE) build BOARD=qemu
 	test/run.sh
 
