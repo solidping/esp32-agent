@@ -32,8 +32,9 @@ function signed(req, body, key = solidping.publicKey) {
 async function enroll(req, res) {
   let body = "";
   for await (const chunk of req) body += chunk;
-  const { ed25519PublicKey } = JSON.parse(body);
+  const { ed25519PublicKey, capabilities } = JSON.parse(body);
   if (!signed(req, body, ed25519PublicKey)) return res.writeHead(401).end("{}");
+  if (!Array.isArray(capabilities)) return res.writeHead(400).end("{}");
   solidping.publicKey = ed25519PublicKey;
   const status = { pending: 202, approved: 200, revoked: 403 }[solidping.agent];
   res.writeHead(status, { "Content-Type": "application/json" });

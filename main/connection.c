@@ -22,6 +22,9 @@
 #include "wifi.h"
 
 #define ENROLL_PATH "/api/v1/agent/enroll-device"
+// All the board can do, in SolidPing's names. The server hands it nothing else:
+// a kind of check the firmware learns to run adds its "check-type-..." here.
+#define CAPABILITIES "[\"ipv4\"]"
 #define SOCKET_PATH "/api/v1/agent/ws"
 
 #define TIMEOUT_MS 10000
@@ -69,7 +72,7 @@ static int enroll(const char *server_url)
 {
     static http_answer_t answer;
     char body[256];
-    snprintf(body, sizeof(body), "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\",\"version\":\"%s\"}",
+    snprintf(body, sizeof(body), "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\",\"version\":\"%s\",\"capabilities\":" CAPABILITIES "}",
              identity_public_key(), setup_hotspot_name(), esp_app_get_description()->version);
 
     if (!http_post_signed(server_url, ENROLL_PATH, body, &answer)) {
