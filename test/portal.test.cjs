@@ -15,7 +15,7 @@ const CAFE = 'Café "<b>&amp;\\';
 const SHOTS = process.env.SCREENSHOTS;
 const AGENT_UID = "11111111-2222-4333-8444-555555555555";
 
-const UPDATES = "build-qemu/updates";
+const SITE = "build-qemu/site";
 
 let browser, page, server;
 
@@ -24,7 +24,7 @@ let browser, page, server;
 const site = { down: true, downNext: false, corrupt: false, looks: 0, downloads: 0 };
 
 function sendUpdate(req, res) {
-  const file = UPDATES + req.url.slice("/update".length);
+  const file = SITE + req.url;
   if (file.endsWith(".json")) site.looks++;
   if (site.down || !fs.existsSync(file)) return res.writeHead(404).end();
   const content = fs.readFileSync(file);
@@ -135,7 +135,7 @@ async function consoleSays(text, action, seconds = 40) {
 
 // The firmware under test with another version, published like a release. Its checksum and hash are those
 // that esptool writes.
-function publish(version, seed = 1) {
+function publish(version) {
   const flash = fs.readFileSync("dist/solidping-esp32-agent-qemu.bin");
   const app = flash.subarray(0x20000);
   const xor = bytes => bytes.reduce((a, b) => a ^ b, 0);
@@ -146,11 +146,11 @@ function publish(version, seed = 1) {
   crypto.createHash("sha256").update(app.subarray(0, -32)).digest().copy(app, app.length - 32);
   fs.writeFileSync("build-qemu/published.bin", flash);
   const key = crypto.createPrivateKey({
-    key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.alloc(32, seed)]),
+    key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.alloc(32, 1)]),
     format: "der",
     type: "pkcs8",
   });
-  execFileSync("node", ["scripts/publish.mjs", UPDATES, "qemu", "build-qemu/published.bin"],
+  execFileSync("node", ["scripts/publish.mjs", SITE, "qemu", "build-qemu/published.bin"],
     { env: { ...process.env, UPDATE_KEY: key.export({ type: "pkcs8", format: "pem" }) } });
 }
 
@@ -229,6 +229,7 @@ test("the page lists the networks", async () => {
 
   await page.getByRole("button", { name: "Search again" }).click();
   await page.getByRole("button", { name: "Search again" }).waitFor();
+  assert.ok(await page.getByLabel("Update the device automatically").isChecked());
   await page.getByRole("radio", { name: "acme-guest" }).check();
   assert.ok(await page.getByLabel("Wi-Fi password").isHidden());
 });
@@ -336,8 +337,10 @@ test("the board looks for an update after its start", () => {
 
 test("an update that is not signed, or damaged, is refused", async () => {
   site.down = false;
-  publish("0.9.1", 2);
-  await consoleSays("version 0.9.1 refused: wrong signature", () => typeOnConsole("update"));
+  publish("0.9.1");
+  const announced = `${SITE}/update/qemu.json`;
+  fs.writeFileSync(announced, fs.readFileSync(announced, "utf8").replace("0.9.1", "0.9.4"));
+  await consoleSays("version 0.9.4 refused: wrong signature", () => typeOnConsole("update"));
   assert.equal(site.downloads, 0);
 
   publish("0.9.1");

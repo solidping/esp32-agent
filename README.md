@@ -17,7 +17,9 @@ To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (
 
 ## Flash
 
-Plug the board into a computer, without pressing its button, then (with [uv](https://docs.astral.sh/uv/)):
+From a browser: <https://esp32-agent.solidping.io> installs the last release over USB, with Chrome or Edge.
+
+From a terminal: plug the board into a computer, without pressing its button, then (with [uv](https://docs.astral.sh/uv/)):
 
 ```bash
 scripts/flash.sh /dev/cu.usbmodem11401 dist/solidping-esp32-agent-m5nanoc6.bin
@@ -61,6 +63,14 @@ The colour LED is dim green while the board is connected to SolidPing, dim red o
 | Hold 5 s (blue LED steady), release | Open the hotspot again. The settings and the device code are kept. It closes after 10 idle minutes. |
 | Hold 15 s (blue LED flickers), release | Erase everything, device code included |
 
+## Updates
+
+Five minutes after its start, then every day, the board looks for a new release on
+<https://esp32-agent.solidping.io>, installs it in its second application slot and restarts. A new version
+that cannot look for updates itself within 10 minutes, or that restarts before it did, is given up: the
+board goes back to the previous version and waits for the next release. "Update the device automatically", on
+the setup page, turns this off. The `update` command of the USB console looks at once.
+
 ## Security
 
 - The hotspot is open, so that a phone is enough. What the page sends, the Wi-Fi password included, is
@@ -71,6 +81,8 @@ The colour LED is dim green while the board is connected to SolidPing, dim red o
   the SHA-256 of the public key (60 bits, Crockford base32), so it approves this board only.
 - Every request is signed with that key and the current time. The board has no clock of its own: it takes
   the time from the server's answers.
+- Updates are signed (Ed25519). The board refuses a file that the release key did not sign, for its model and
+  its version, and never installs an older version.
 - Flash is not encrypted yet: whoever takes the board can read the Wi-Fi password and the key.
 
 ## Develop

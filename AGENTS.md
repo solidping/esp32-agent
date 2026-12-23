@@ -10,6 +10,7 @@ Firmware (C, ESP-IDF) of the SolidPing agent for ESP32 boards. What it does and 
 - One firmware for every board. Differences go in `boards/<name>.defaults`, never in `#ifdef BOARD_X`.
 - `main/wifi.c` is the only file that touches the radio, so that the rest runs in QEMU.
 - Never log a Wi-Fi password or the private key.
+- Never break `main/update.c`, the partition table or the signature format: a board that cannot update needs USB.
 - Settings are saved only after the network and the server answered.
 - The setup page (`main/index.html`) is one file without any external resource: the phone is offline.
   Text from the network goes through `textContent`, never `innerHTML`.
@@ -18,3 +19,5 @@ Firmware (C, ESP-IDF) of the SolidPing agent for ESP32 boards. What it does and 
 ## Commands
 
 - `make build` (`BOARD=m5nanoc6` by default), `make test`. Both need Docker.
+- Releasing: merge the `chore(release): vX.Y.Z` PR of release-please. Every board in use installs that version
+  within a day, so try it on a real board first. Never set the version by hand.

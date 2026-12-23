@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolidPing agent for ESP32</title>
+<meta name="description" content="Install the SolidPing agent on an ESP32 board from your browser.">
+<link rel="icon" href="data:,">
+<script type="module" src="web/install-button.js"></script>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f5f7fb; --heading: #0b1220; --text: #3b4456; --muted: #5b6474; --border: #cfd7e4; --accent: #175ee8;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1527; --heading: #f1f5fb; --text: #c3cbd9; --muted: #94a0b6; --border: #2b3a57; --accent: #57a8ff; }
+}
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 system-ui, sans-serif; }
+main { max-width: 620px; margin: 0 auto; padding: 48px 20px; }
+h1 { margin: 0 0 8px; color: var(--heading); font-size: 32px; line-height: 1.2; }
+h2 { margin: 40px 0 8px; color: var(--heading); font-size: 20px; }
+a { color: var(--accent); }
+li { margin-bottom: 8px; }
+button {
+  min-height: 52px; margin: 8px 0; padding: 0 28px; border: 0; border-radius: 8px; background: #175ee8; color: #fff;
+  font: 600 18px system-ui, sans-serif; cursor: pointer;
+}
+[slot=unsupported], [slot=not-allowed] { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; }
+footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SolidPing agent for ESP32</h1>
+  <p>A small board on your Wi-Fi becomes a private location of <a href="https://www.solidping.io">SolidPing</a>. You set it
+    up from your phone.</p>
+
+  <h2>Install it on an M5Stack NanoC6</h2>
+  <ol>
+    <li>Plug the board into this computer with a USB cable that carries data.</li>
+    <li>Select Install, then the port of the board, often named “USB JTAG/serial debug unit”.</li>
+    <li>When it is done, unplug the board and plug it back in.</li>
+  </ol>
+  <esp-web-install-button manifest="install/m5nanoc6.json">
+    <button slot="activate">Install</button>
+    <span slot="unsupported">This browser cannot reach a USB board. Open this page in Chrome or Edge on a computer.</span>
+    <span slot="not-allowed">This page must be opened over HTTPS to reach a USB board.</span>
+  </esp-web-install-button>
+
+  <h2>Set it up</h2>
+  <ol>
+    <li>On your phone, join the Wi-Fi network “SolidPing-XXXX”. The setup page opens.</li>
+    <li>Choose your Wi-Fi network and check the address of your SolidPing server.</li>
+    <li>Select “Copy the link and continue”, then “Enroll now”.</li>
+  </ol>
+  <p>The board then updates itself. You can turn that off on the setup page.</p>
+
+  <footer><a href="https://github.com/solidping/esp32-agent">Source code</a>,
+    <a href="https://github.com/solidping/esp32-agent/releases">all versions</a></footer>
+</main>
+</body>
+</html>

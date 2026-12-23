@@ -1,0 +1,69 @@
+# release-please keeps a `chore(release): vX.Y.Z` pull request up to date with the changelog of what was
+# merged since the last release, and bumps the version in CMakeLists.txt. Merging that PR tags the version
+# and creates the GitHub release. The `firmware` job then attaches the firmware to the release and replaces
+# the site, https://esp32-agent.solidping.io: every board installs that version within a day.
+#
+# Secrets:
+#   UPDATE_KEY  private key (Ed25519, PEM) that signs the updates. Its public half is CONFIG_AGENT_UPDATE_KEY.
+#               If it is lost, the boards in use can only be updated over USB.
+#   CI_PAT      token release-please acts with, so that the release PR gets a CI run. Without it the
+#               workflow falls back to GITHUB_TOKEN.
+name: Release Please
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish again, e.g. v0.1.0
+        required: true
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+jobs:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.CI_PAT || github.token }}
+  firmware:
+    needs: release-please
+    if: always() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: https://esp32-agent.solidping.io
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: make build
+      - run: make site
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+      - name: Attach the firmware to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/*.bin --clobber
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/site
+      - uses: actions/deploy-pages@v5
