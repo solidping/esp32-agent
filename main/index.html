@@ -50,9 +50,8 @@ button { min-height: 44px; border: 0; border-radius: 8px; font: inherit; font-we
 .primary { width: 100%; min-height: 48px; background: #175ee8; color: #fff; }
 a.primary {
   display: flex; align-items: center; justify-content: center; margin: 0 0 20px; border-radius: 8px;
-  font-weight: 600; text-decoration: none;
+  min-height: 72px; font-size: 22px; font-weight: 600; text-decoration: none;
 }
-.secondary { width: 100%; margin: 0 0 20px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); }
 .qr { display: block; width: 200px; margin: 0 auto 20px; border-radius: 8px; background: #fff; }
 .link { padding: 0 12px; background: none; color: var(--accent); }
 #rescan { margin-left: -12px; }
@@ -120,16 +119,15 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
     <p id="summary"></p>
     <label for="code">Device code</label>
     <output class="code" id="code"></output>
-    <p id="keep">Your phone cannot open SolidPing while it is on this hotspot. Take a screenshot of this page or copy the link, then finish.</p>
+    <p>The next step closes this hotspot, so that your phone is online again and can open SolidPing. If this page closes too, paste the copied link in your browser, or scan a screenshot of this QR code.</p>
     <svg class="qr" id="qr" role="img" aria-label="QR code of the approval link"></svg>
-    <button class="secondary" id="copy">Copy the approval link</button>
-    <button class="primary" id="finish">Finish and close the hotspot</button>
+    <button class="primary" id="finish">Copy the link and continue</button>
   </section>
 
   <section id="closed-view" hidden>
-    <h1 tabindex="-1">Setup finished</h1>
-    <p>The hotspot is closing. Once your phone is back on its usual network, approve the device. It connects within a few seconds.</p>
-    <a class="primary" id="approve">Approve in SolidPing</a>
+    <h1 tabindex="-1">The device is ready</h1>
+    <p id="waiting" role="status"></p>
+    <a class="primary" id="approve" hidden>Enroll now</a>
     <p>Or, in SolidPing, open Organization, Private locations, Register an agent, and type this code: <strong id="code-again"></strong></p>
     <p class="note">To change the network later, hold the device's button for 5 seconds.</p>
   </section>
@@ -349,20 +347,55 @@ $("form").addEventListener("submit", async event => {
   button.disabled = false;
 });
 
-$("copy").addEventListener("click", () => {
+function copy(text) {
   // navigator.clipboard needs HTTPS.
-  const area = Object.assign(document.createElement("textarea"), { value: $("approve").href, readOnly: true });
+  const area = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
   document.body.append(area);
   area.select();
-  area.setSelectionRange(0, area.value.length);
-  $("copy").textContent = document.execCommand("copy") ? "Copied" : "Not copied: take a screenshot";
+  area.setSelectionRange(0, text.length);
+  const copied = document.execCommand("copy");
   area.remove();
-  $("copy").focus();
-});
+  return copied;
+}
+
+const answers = (url, options) =>
+  fetch(url, { cache: "no-store", signal: AbortSignal.timeout(3000), ...options }).then(() => true, () => false);
+
+// Waits until the hotspot is closed and the phone reaches the server, then offers the approval.
+async function waitForServer(serverUrl) {
+  $("waiting").textContent = "Closing the hotspot…";
+  for (let onHotspot = true, round = 0; $("approve").hidden; round++) {
+    // The page cannot read the server's answer, only learn that there is one. On the hotspot it proves
+    // nothing: the device answers for every name.
+    const [device, server] = await Promise.all([
+      onHotspot && answers("/api/status"),
+      answers(`${serverUrl}/api/mgmt/version`, { mode: "no-cors" }),
+    ]);
+    if (device && round % 5 === 4) answers("/api/finish", { method: "POST", headers: { "X-Setup": "1" } });
+    onHotspot = device;
+    if (!onHotspot && server) {
+      $("waiting").textContent = "Your phone reaches SolidPing. Enroll the device: it then connects within a few seconds.";
+      $("approve").hidden = false;
+    } else if (!onHotspot) {
+      const late = round >= 15;
+      $("waiting").textContent = late
+        ? "Your phone does not reach SolidPing yet. Check that it is back on its usual network."
+        : "Waiting for your phone to be back on its usual network…";
+    }
+    await sleep(1000);
+  }
+}
 
 $("finish").addEventListener("click", async () => {
+  const link = $("approve").href;
+  if (!copy(link) && !$("finish").dataset.warned) {
+    $("finish").dataset.warned = true;
+    $("finish").textContent = "Not copied: take a screenshot, then continue";
+    return;
+  }
   try { await post("/api/finish"); } catch { /* the hotspot may already be gone */ }
   show("closed-view");
+  waitForServer(link.slice(0, link.indexOf("/d/agent?")));
 });
 
 async function start() {

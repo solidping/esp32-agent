@@ -223,9 +223,6 @@ test("a good setup shows the device code, and the board connects once it is appr
   const link = `${SERVER}/d/agent?code=${code}`;
   assert.equal(await readQr(), link);
   await page.context().grantPermissions(["clipboard-read"]);
-  await page.getByRole("button", { name: "Copy the approval link" }).click();
-  await page.getByRole("button", { name: "Copied" }).waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), link);
   await shot("4-done");
 
   const saved = await status();
@@ -240,10 +237,23 @@ test("a good setup shows the device code, and the board connects once it is appr
   await until("the board answers a ping", () => solidping.pongs === 1);
   await until("the board says so", () => consoleLog().includes("connected to SolidPing"));
 
-  await page.getByRole("button", { name: "Finish" }).click();
-  await page.getByRole("heading", { name: "Setup finished" }).waitFor();
-  assert.equal(await page.getByRole("link", { name: "Approve in SolidPing" }).getAttribute("href"), link);
-  await shot("5-finished");
+  // The phone reaches the server only some time after the hotspot is closed. Before that, an answer
+  // proves nothing: it may come from the board.
+  let online = true;
+  await page.route(`${SERVER}/api/mgmt/version`, route => online ? route.fulfill({ body: "{}" }) : route.abort());
+  await page.getByRole("button", { name: "Copy the link and continue" }).click();
+  await page.getByText("Closing the hotspot").waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), link);
+  const enroll = page.getByRole("link", { name: "Enroll now" });
+  assert.ok(await enroll.isHidden(), "not while the hotspot is open");
+  online = false;
+  await page.getByText("Waiting for your phone").waitFor();
+  assert.ok(await enroll.isHidden(), "not before the server answers");
+  await shot("5-waiting");
+  online = true;
+  await enroll.waitFor();
+  assert.equal(await enroll.getAttribute("href"), link);
+  await shot("6-enroll");
   await new Promise(resolve => setTimeout(resolve, 4000));
   await assert.rejects(fetch(`${BOARD}/api/status`, { signal: AbortSignal.timeout(2000) }), "the page is closed");
 
