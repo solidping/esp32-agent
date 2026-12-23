@@ -22,11 +22,11 @@ Plug the board into a computer, without pressing its button, then (with [uv](htt
 scripts/flash.sh /dev/cu.usbmodem11401 dist/solidping-esp32-agent-m5nanoc6.bin
 ```
 
-The board enters download mode and restarts by itself. Typing `flash` on its USB console also restarts it in
-download mode. The file starts at address 0, so flashing it erases the settings and the device code.
+The script keeps the settings and the device code. It asks the firmware to enter download mode with the
+`flash` command of its USB console. On a board that does not run this firmware yet, it uses the USB reset
+instead: unplug the board and plug it back in after the flash.
 
-If the board is not found, hold its button while plugging it in. Unplug it and plug it back in after the flash:
-the chip remembers the button until it loses power.
+If the board is not found, hold its button while plugging it in.
 
 ## Set it up
 
