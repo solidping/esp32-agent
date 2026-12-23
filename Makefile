@@ -20,6 +20,8 @@ build:
 
 # Runs the firmware in QEMU, and its setup page in Chromium.
 test:
+	mkdir -p build-host
+	cc -Wall -Werror -Imain -o build-host/lights test/lights_test.c main/lights.c && build-host/lights
 	$(MAKE) build BOARD=qemu
 	test/run.sh
 

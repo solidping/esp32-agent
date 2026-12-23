@@ -9,11 +9,11 @@ does not run checks yet. It needs a SolidPing server with
 
 ## Boards
 
-| Board | `BOARD=` | Button | Status LED |
-|---|---|---|---|
-| [M5Stack NanoC6](https://docs.m5stack.com/en/core/M5NanoC6) | `m5nanoc6` | front button | blue LED |
+| Board | `BOARD=` | Button | Blinking LED | Colour LED |
+|---|---|---|---|---|
+| [M5Stack NanoC6](https://docs.m5stack.com/en/core/M5NanoC6) | `m5nanoc6` | front button | blue LED | RGB LED |
 
-To add one, write `boards/<name>.defaults`: chip, console, button and LED pins. It needs 4 MB of flash.
+To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (-1 for what the board does not have). It needs 4 MB of flash.
 
 ## Flash
 
@@ -41,17 +41,20 @@ If the board is not found, hold its button while plugging it in.
 Settings are saved only when both the network and the server answer. The USB console shows the hotspot's name and the logs:
 `uvx --from pyserial pyserial-miniterm /dev/cu.usbmodem* 115200` on a Mac.
 
-| LED | |
+| Blue LED | |
 |---|---|
-| Slow blink (1 s) | Setup: the hotspot is open |
-| Fast blink | Joining the Wi-Fi network or the server |
-| Two short flashes | Waiting for the approval. Also when the agent was revoked, or the plan has no room for it: the console tells which. |
-| Steady | Connected to SolidPing |
+| Slow blink (1 s) | Waiting for the Wi-Fi: the setup is not done, or the network is out of reach |
+| Fast blink | On the Wi-Fi, waiting for SolidPing: type the device code. Also when the server does not answer, the agent was revoked, or the plan has no room for it: the console tells which. |
+| 1 flash | The connection was lost |
+| 2 flashes | The Wi-Fi is connected, for the first time or again |
+| 3 flashes, then off | Connected to SolidPing |
+
+The colour LED is dim green while the board is connected to SolidPing, dim red otherwise.
 
 | Button | |
 |---|---|
-| Hold 5 s (LED steady), release | Open the hotspot again. The settings and the device code are kept. It closes after 10 idle minutes. |
-| Hold 15 s (LED flickers), release | Erase everything, device code included |
+| Hold 5 s (blue LED steady), release | Open the hotspot again. The settings and the device code are kept. It closes after 10 idle minutes. |
+| Hold 15 s (blue LED flickers), release | Erase everything, device code included |
 
 ## Security
 

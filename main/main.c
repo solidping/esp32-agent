@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "identity.h"
+#include "lights.h"
 #include "settings.h"
 #include "setup.h"
 #include "wifi.h"
@@ -19,6 +20,7 @@
 #define HOLD_SETUP_MS 5000
 #define HOLD_ERASE_MS 15000
 #define BANNER_MS 15000
+#define RGB_LOW 6 // of 255: a light in a dark room, not a lamp
 
 static const char *TAG = "agent";
 
@@ -73,7 +75,7 @@ static void handle_button(uint32_t held_ms, bool released)
     }
 }
 
-static bool led_state(uint32_t now_ms, uint32_t held_ms)
+static bool blue_led(uint32_t now_ms, uint32_t held_ms, link_t link)
 {
     if (held_ms >= HOLD_ERASE_MS) {
         return now_ms / 100 % 2; // release now: erase
@@ -81,18 +83,16 @@ static bool led_state(uint32_t now_ms, uint32_t held_ms)
     if (held_ms >= HOLD_SETUP_MS) {
         return true; // release now: setup
     }
-    if (setup_is_open()) {
-        return now_ms / 1000 % 2; // slow blink: waiting for a phone
+    return lights_blue(now_ms, link);
+}
+
+static link_t current_link(void)
+{
+    // During a setup the board leaves its server, and waits for the next network.
+    if (!setup_lets_connect() || !wifi_is_online()) {
+        return LINK_NONE;
     }
-    switch (connection_state()) {
-    case CONNECTION_ONLINE:
-        return true; // steady
-    case CONNECTION_PENDING:
-    case CONNECTION_REFUSED:
-        return now_ms / 150 % 10 == 0 || now_ms / 150 % 10 == 2; // two flashes: look in SolidPing
-    default:
-        return now_ms / 250 % 2; // fast blink: joining
-    }
+    return connection_state() == CONNECTION_ONLINE ? LINK_SERVER : LINK_WIFI;
 }
 
 void app_main(void)
@@ -122,7 +122,9 @@ void app_main(void)
         bool pressed = board_button_pressed();
         handle_button(held, !pressed && held > 0);
         held = pressed ? held + TICK_MS : 0;
-        board_led(led_state(now, held));
+        link_t link = current_link();
+        board_led(blue_led(now, held, link));
+        board_rgb(link == LINK_SERVER ? 0 : RGB_LOW, link == LINK_SERVER ? RGB_LOW : 0, 0);
         setup_tick();
         handle_console();
         if (setup_is_open() && (last_banner == 0 || now - last_banner >= BANNER_MS)) {
