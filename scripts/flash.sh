@@ -5,10 +5,9 @@ set -eu
 PORT=$1
 FIRMWARE=$2
 
-# LP_AON_SYS_CFG_REG, bit 30 (LP_AON_FORCE_DOWNLOAD_BOOT): set by the firmware's "flash" command.
-# It survives a reset, and would send the board back to download mode.
+# LP_AON_SYS_CFG_REG. Bit 30 (LP_AON_FORCE_DOWNLOAD_BOOT) is set by the firmware's "flash" command and
+# survives a reset. Bit 31 (LP_AON_HPSYS_SW_RESET) resets the chip.
 REGISTER=0x600B1034
-BIT=0x40000000
 
 # The file is an image of the flash from address 0. Between the partition table and the application
 # (partitions.csv) are the settings: that part is not written.
@@ -37,4 +36,26 @@ if ! esptool --before no-reset --after no-reset write-flash 0x0 "$PARTS/boot.bin
 	echo "If it does not start afterwards, unplug it and plug it back in." >&2
 	esptool --after no-reset write-flash 0x0 "$PARTS/boot.bin" 0x20000 "$PARTS/app.bin"
 fi
-esptool --before no-reset --after hard-reset write-mem "$REGISTER" 0 "$BIT"
+
+# Leaves download mode: bit 30 cleared and the chip reset in one write. The USB reset of esptool would
+# leave the board in download mode. The chip restarts before it answers, so esptool always fails here:
+# the check below tells whether it worked.
+esptool --before no-reset --after no-reset --no-stub write-mem "$REGISTER" 0x80000000 0xC0000000 >/dev/null 2>&1 || true
+
+uv run --quiet --no-project --with pyserial python - "$PORT" <<'PY'
+import sys, time, serial
+end = time.monotonic() + 30
+seen = b""
+while time.monotonic() < end:
+    try:
+        with serial.Serial(sys.argv[1], 115200, timeout=0.2) as port:
+            while time.monotonic() < end:
+                seen += port.read(4096)
+                # At boot, or in the text repeated during the setup.
+                if b"evice code" in seen:
+                    print("The board runs the new firmware.")
+                    sys.exit(0)
+    except (OSError, serial.SerialException):
+        time.sleep(0.1)  # the port disappears during the restart
+sys.exit("The board did not start. Unplug it and plug it back in, without pressing its button.")
+PY
