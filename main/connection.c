@@ -102,6 +102,7 @@ static int enroll(const char *server_url)
         set_state(CONNECTION_REFUSED, "this agent was revoked in SolidPing");
         return SLOW_DELAY_MS;
     case 404:
+    case 405: // what SolidPing answers to a POST on an address it does not know
         ESP_LOGW(TAG, "this SolidPing server does not accept devices, it needs version 0.78 or later");
         s_state = CONNECTION_OFFLINE;
         return -1;
