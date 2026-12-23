@@ -142,3 +142,16 @@ test("a good setup shows the device code and survives a restart", async () => {
   await assert.rejects(fetch(`${BOARD}/api/status`, { signal: AbortSignal.timeout(2000) }),
     "a board that is set up opens no hotspot");
 });
+
+test("the console refuses an unknown command and restarts on \"flash\"", async () => {
+  const send = line => execFileSync("docker", ["exec", "esp32-agent-qemu", "sh", "-c", `printf '%s\\n' ${line} > /tmp/in`]);
+  const logs = () => execFileSync("docker", ["logs", "esp32-agent-qemu"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const waitFor = async text => {
+    for (let i = 0; i < 20 && !logs().includes(text); i++) await new Promise(resolve => setTimeout(resolve, 250));
+    assert.ok(logs().includes(text), text);
+  };
+  send("reboot");
+  await waitFor("unknown command, try: flash");
+  send("flash");
+  await waitFor("restarting in download mode");
+});

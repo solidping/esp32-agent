@@ -1,7 +1,18 @@
 #include "board.h"
 
 #include "driver/gpio.h"
+#include "esp_system.h"
 #include "sdkconfig.h"
+#include "soc/soc.h"
+#if __has_include("soc/lp_aon_reg.h")
+#include "soc/lp_aon_reg.h"
+#define DOWNLOAD_BOOT_REG LP_AON_SYS_CFG_REG
+#define DOWNLOAD_BOOT_BIT LP_AON_FORCE_DOWNLOAD_BOOT
+#else
+#include "soc/rtc_cntl_reg.h"
+#define DOWNLOAD_BOOT_REG RTC_CNTL_OPTION1_REG
+#define DOWNLOAD_BOOT_BIT RTC_CNTL_FORCE_DOWNLOAD_BOOT
+#endif
 
 void board_init(void)
 {
@@ -38,4 +49,11 @@ void board_led(bool on)
 #else
     (void)on;
 #endif
+}
+
+void board_restart_to_flash(void)
+{
+    // This bit survives a reset: scripts/flash.sh clears it once the new firmware is written.
+    REG_SET_BIT(DOWNLOAD_BOOT_REG, DOWNLOAD_BOOT_BIT);
+    esp_restart();
 }

@@ -1,5 +1,6 @@
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "board.h"
 #include "esp_event.h"
@@ -25,8 +26,36 @@ static void print_banner(void)
     printf("\n"
            "  SolidPing setup\n"
            "  1. Join the Wi-Fi network  %s (no password)\n"
-           "  2. Open                    http://" HOTSPOT_IP_STR "\n\n",
-           setup_hotspot_name());
+           "  2. Open                    http://" HOTSPOT_IP_STR "\n"
+           "  Device code                %s\n\n",
+           setup_hotspot_name(), identity_device_code());
+}
+
+// Commands typed on the USB console, one per line.
+static void handle_console(void)
+{
+    static char line[16];
+    static size_t len;
+    int c;
+    while ((c = getchar()) != EOF) { // does not block
+        if (c != '\n' && c != '\r') {
+            if (len < sizeof(line) - 1) {
+                line[len++] = (char)c;
+            }
+            continue;
+        }
+        line[len] = '\0';
+        len = 0;
+        if (strcmp(line, "flash") == 0) {
+            printf("restarting in download mode\n");
+            fflush(stdout);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            board_restart_to_flash();
+        } else if (line[0] != '\0') {
+            printf("unknown command, try: flash\n");
+        }
+    }
+    clearerr(stdin);
 }
 
 static void handle_button(uint32_t held_ms, bool released)
@@ -85,6 +114,7 @@ void app_main(void)
         held = pressed ? held + TICK_MS : 0;
         board_led(led_state(now, held));
         setup_tick();
+        handle_console();
         if (setup_is_open() && (last_banner == 0 || now - last_banner >= BANNER_MS)) {
             print_banner();
             ESP_LOGI(TAG, "free memory %" PRIu32 ", lowest %" PRIu32, esp_get_free_heap_size(),

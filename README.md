@@ -16,15 +16,17 @@ To add one, write `boards/<name>.defaults`: chip, console, button and LED pins. 
 
 ## Flash
 
-Plug the board into a computer, then (with [uv](https://docs.astral.sh/uv/)):
+Plug the board into a computer, without pressing its button, then (with [uv](https://docs.astral.sh/uv/)):
 
 ```bash
-uvx esptool --chip esp32c6 write-flash 0x0 dist/solidping-esp32-agent-m5nanoc6.bin
+scripts/flash.sh /dev/cu.usbmodem11401 dist/solidping-esp32-agent-m5nanoc6.bin
 ```
 
-If the board is not found, hold its button while plugging it in, then try again. After that, unplug it
-and plug it back in to start the firmware. This file starts at address 0, so flashing it erases the
-settings and the device code.
+The board enters download mode and restarts by itself. Typing `flash` on its USB console also restarts it in
+download mode. The file starts at address 0, so flashing it erases the settings and the device code.
+
+If the board is not found, hold its button while plugging it in. Unplug it and plug it back in after the flash:
+the chip remembers the button until it loses power.
 
 ## Set it up
 
