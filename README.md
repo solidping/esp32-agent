@@ -34,9 +34,14 @@ If the board is not found, hold its button while plugging it in.
 1. Join the `SolidPing-XXXX` hotspot with the phone. The setup page opens by itself on most phones,
    otherwise open <http://192.168.71.1>.
 2. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, check the server URL.
-3. The page says whether the network and the server answer, then shows the device code.
-4. In SolidPing, open Organization, Private locations, Register an agent, and type the device code. The
-   board connects within a few seconds. After 15 minutes without an approval it asks once a minute.
+3. The page says whether the network and the server answer, then shows the device code, its QR code
+   and a link to copy: a screenshot keeps everything.
+4. Finish, then tap **Approve in SolidPing** (or open the link, or the QR code of the screenshot), choose
+   the location and add the device. Typing the code in Organization, Private locations, Register an agent
+   does the same. The board connects within a few seconds. After 15 minutes without an approval it asks
+   once a minute.
+
+The device code never changes. To see it again, hold the button for 5 seconds and join the hotspot.
 
 Settings are saved only when both the network and the server answer. The USB console shows the hotspot's name and the logs:
 `uvx --from pyserial pyserial-miniterm /dev/cu.usbmodem* 115200` on a Mac.
