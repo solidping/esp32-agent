@@ -5,7 +5,6 @@ const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const http = require("node:http");
 const { test, before, after } = require("node:test");
-const jsQR = require("jsqr");
 const { chromium } = require("playwright");
 
 const BOARD = "http://127.0.0.1:8071";
@@ -112,18 +111,6 @@ async function until(what, done, seconds = 20) {
   assert.fail(what);
 }
 
-// What a phone reads in the QR code of the page.
-async function readQr() {
-  const png = (await page.getByRole("img", { name: "QR code" }).screenshot()).toString("base64");
-  const { data, width, height } = await page.evaluate(async png => {
-    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-    const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
-    context.drawImage(image, 0, 0);
-    return { data: [...context.getImageData(0, 0, image.width, image.height).data], width: image.width, height: image.height };
-  }, png);
-  return jsQR(Uint8ClampedArray.from(data), width, height)?.data;
-}
-
 const shot = async name => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 
 before(async () => {
@@ -221,7 +208,6 @@ test("a good setup shows the device code, and the board connects once it is appr
   const codeBox = await page.getByLabel("Device code").evaluate(e => [e.scrollWidth, e.clientWidth, e.clientHeight]);
   assert.ok(codeBox[0] <= codeBox[1] && codeBox[2] < 90, "the code fits on one line");
   const link = `${SERVER}/d/agent?code=${code}`;
-  assert.equal(await readQr(), link);
   await page.context().grantPermissions(["clipboard-read"]);
   await shot("4-done");
 
@@ -274,18 +260,6 @@ test("a good setup shows the device code, and the board connects once it is appr
   for (const message of solidping.firstMessages) {
     assert.deepEqual(message, { type: "describe", autoUpgrade: false, ...solidping.description }, "first, and on every connection");
   }
-});
-
-test("the QR code holds every length it accepts", async () => {
-  for (const length of [1, 17, 18, 32, 33, 53, 54, 78, 79, 106]) {
-    const text = "https://acme.com/é?".repeat(9).slice(0, length - 1).replaceAll("é", "-") + "Z";
-    assert.ok(await page.evaluate(text => {
-      show("done-view");
-      return drawQr($("qr"), text);
-    }, text));
-    assert.equal(await readQr(), text);
-  }
-  assert.equal(await page.evaluate(() => drawQr($("qr"), "x".repeat(107))), false);
 });
 
 test("a lost connection comes back, and a revoked board says so", async () => {

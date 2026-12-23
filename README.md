@@ -34,8 +34,8 @@ If the board is not found, hold its button while plugging it in.
 1. Join the `SolidPing-XXXX` hotspot with the phone. The setup page opens by itself on most phones,
    otherwise open <http://192.168.71.1>.
 2. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, check the server URL.
-3. The page says whether the network and the server answer, then shows the device code and the QR code of
-   the approval link. Tap **Copy the link and continue**: the hotspot closes.
+3. The page says whether the network and the server answer, then shows the device code.
+   Tap **Copy the link and continue**: the hotspot closes.
 4. Once the phone is back online and reaches the server, the page shows **Enroll now**. Tap it, choose the
    location and add the device. If the page closed with the hotspot, paste the copied link in a browser.
    Typing the code in Organization, Private locations, Register an agent does the same. The board connects

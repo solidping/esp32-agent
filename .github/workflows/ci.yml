@@ -23,5 +23,5 @@ jobs:
           node-version: 24
       # The ESP-IDF image takes 13 GB: unused SDKs of the runner make room for it.
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-      - run: npm install --no-save playwright jsqr && npx playwright install --with-deps --only-shell chromium
+      - run: npm install --no-save playwright && npx playwright install --with-deps --only-shell chromium
       - run: make test

@@ -52,7 +52,6 @@ a.primary {
   display: flex; align-items: center; justify-content: center; margin: 0 0 20px; border-radius: 8px;
   min-height: 72px; font-size: 22px; font-weight: 600; text-decoration: none;
 }
-.qr { display: block; width: 200px; margin: 0 auto 20px; border-radius: 8px; background: #fff; }
 .link { padding: 0 12px; background: none; color: var(--accent); }
 #rescan { margin-left: -12px; }
 #error { padding: 12px; border: 1px solid currentColor; border-radius: 8px; color: var(--error); }
@@ -119,8 +118,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
     <p id="summary"></p>
     <label for="code">Device code</label>
     <output class="code" id="code"></output>
-    <p>The next step closes this hotspot, so that your phone is online again and can open SolidPing. If this page closes too, paste the copied link in your browser, or scan a screenshot of this QR code.</p>
-    <svg class="qr" id="qr" role="img" aria-label="QR code of the approval link"></svg>
+    <p>The next step closes this hotspot, so that your phone is online again and can open SolidPing. If this page closes too, paste the copied link in your browser.</p>
     <button class="primary" id="finish">Copy the link and continue</button>
   </section>
 
@@ -206,77 +204,6 @@ async function rescan() {
   $("rescan").textContent = "Search again";
 }
 
-// The QR code of a short text, drawn as one SVG path: versions 1 to 5, error correction L, mask 0.
-// False when the text is too long for them.
-function drawQr(svg, text) {
-  const bytes = new TextEncoder().encode(text);
-  const version = [17, 32, 53, 78, 106].findIndex(max => bytes.length <= max) + 1;
-  if (!version) return false;
-
-  // Mode (4 bits), length (8 bits), the bytes, 4 zero bits, then the padding.
-  const words = [0x40 | bytes.length >> 4];
-  [bytes.length, ...bytes].forEach((byte, i) => words.push((byte & 15) << 4 | (bytes[i] ?? 0) >> 4));
-  for (let pad = 0xec; words.length < [19, 34, 55, 80, 108][version - 1]; pad ^= 0xec ^ 0x11) words.push(pad);
-
-  // Reed-Solomon, over GF(256) modulo 0x11d.
-  const multiply = (a, b) => {
-    let product = 0;
-    for (; b; b >>= 1, a = a << 1 ^ (a >> 7) * 0x11d) if (b & 1) product ^= a;
-    return product;
-  };
-  const divisor = new Array([7, 10, 15, 20, 26][version - 1]).fill(0);
-  divisor[divisor.length - 1] = 1;
-  for (let i = 0, root = 1; i < divisor.length; i++, root = multiply(root, 2)) {
-    divisor.forEach((value, j) => divisor[j] = multiply(value, root) ^ (divisor[j + 1] ?? 0));
-  }
-  const rest = divisor.map(() => 0);
-  for (const word of words) {
-    const factor = word ^ rest.shift();
-    rest.push(0);
-    divisor.forEach((value, i) => rest[i] ^= multiply(value, factor));
-  }
-  words.push(...rest);
-
-  const size = 17 + 4 * version;
-  const grid = Array.from({ length: size }, () => []); // grid[y][x], undefined until it is set
-  const square = (cx, cy, radius, isDark) => {
-    for (let y = Math.max(cy - radius, 0); y <= Math.min(cy + radius, size - 1); y++) {
-      for (let x = Math.max(cx - radius, 0); x <= Math.min(cx + radius, size - 1); x++) {
-        grid[y][x] = isDark(Math.max(Math.abs(x - cx), Math.abs(y - cy)));
-      }
-    }
-  };
-  for (let i = 0; i < size; i++) grid[6][i] = grid[i][6] = i % 2 === 0;
-  for (const [x, y] of [[3, 3], [size - 4, 3], [3, size - 4]]) square(x, y, 4, d => d !== 2 && d !== 4);
-  if (version > 1) square(size - 7, size - 7, 2, d => d !== 1);
-  for (let i = 0; i < 15; i++) { // error correction L and mask 0, written twice
-    const dark = (0x77c4 >> i & 1) === 1;
-    if (i < 8) grid[i < 6 ? i : i + 1][8] = grid[8][size - 1 - i] = dark;
-    else grid[8][i < 9 ? 7 : 14 - i] = grid[size - 15 + i][8] = dark;
-  }
-  grid[size - 8][8] = true;
-
-  // The bits go up and down in columns of two, from the right, around the vertical timing line.
-  let bit = 0;
-  for (let right = size - 1; right > 0; right -= right === 8 ? 3 : 2) {
-    for (let i = 0; i < size; i++) {
-      const y = right + 1 & 2 ? i : size - 1 - i;
-      for (const x of [right, right - 1]) {
-        if (grid[y][x] !== undefined) continue;
-        grid[y][x] = (words[bit >> 3] >> 7 - (bit & 7) & 1) !== (x + y + 1) % 2;
-        bit++;
-      }
-    }
-  }
-
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", grid.flatMap((row, y) => row.map((dark, x) => dark ? `M${x} ${y}h1v1h-1z` : "")).join(""));
-  svg.setAttribute("viewBox", `-4 -4 ${size + 8} ${size + 8}`);
-  svg.setAttribute("shape-rendering", "crispEdges");
-  svg.replaceChildren(path);
-  return true;
-}
-
 function renderStatus(status) {
   if (status.phase === "joining" || status.phase === "checkingServer") {
     const joined = status.phase === "checkingServer";
@@ -291,7 +218,6 @@ function renderStatus(status) {
     $("summary").textContent = `It joined “${status.ssid}” and reaches SolidPing ${status.serverVersion} at ${status.serverUrl}.`;
     $("code").textContent = $("code-again").textContent = status.deviceCode;
     $("approve").href = `${status.serverUrl}/d/agent?code=${status.deviceCode}`;
-    $("qr").toggleAttribute("hidden", !drawQr($("qr"), $("approve").href));
     show("done-view");
   } else {
     show("form-view");
@@ -390,7 +316,7 @@ $("finish").addEventListener("click", async () => {
   const link = $("approve").href;
   if (!copy(link) && !$("finish").dataset.warned) {
     $("finish").dataset.warned = true;
-    $("finish").textContent = "Not copied: take a screenshot, then continue";
+    $("finish").textContent = "Not copied: note the code, then continue";
     return;
   }
   try { await post("/api/finish"); } catch { /* the hotspot may already be gone */ }
