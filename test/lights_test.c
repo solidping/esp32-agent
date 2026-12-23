@@ -1,0 +1,48 @@
+// Runs on the computer: cc -Imain test/lights_test.c main/lights.c
+#include "lights.h"
+
+#include <assert.h>
+#include <stdio.h>
+
+#define TICK_MS 50
+
+static uint32_t s_now;
+
+// How many times the LED turns on.
+static int count(link_t link, uint32_t duration_ms)
+{
+    int flashes = 0;
+    bool before = false;
+    for (uint32_t end = s_now + duration_ms; s_now < end; s_now += TICK_MS) {
+        bool on = lights_blue(s_now, link);
+        flashes += on && !before;
+        before = on;
+    }
+    return flashes;
+}
+
+int main(void)
+{
+    assert(count(LINK_NONE, 10000) == 5); // slow
+
+    assert(count(LINK_WIFI, 2400) == 2); // joined
+    int fast = count(LINK_WIFI, 3000);
+    assert(fast >= 10 && fast <= 11);
+
+    assert(count(LINK_SERVER, 2800) == 3); // connected
+    assert(count(LINK_SERVER, 60000) == 0); // then nothing moves
+
+    assert(count(LINK_WIFI, 2000) == 1); // the server is gone
+    assert(count(LINK_SERVER, 2800) == 3);
+    assert(count(LINK_NONE, 2000) == 1); // the Wi-Fi is gone
+    count(LINK_NONE, 2000);
+
+    // Both come back at once: the end of the first flashes, then the others.
+    assert(count(LINK_WIFI, 500) == 0);
+    assert(count(LINK_SERVER, 1900) == 2);
+    assert(count(LINK_SERVER, 2800) == 3);
+
+    // A loss too short to be shown is not.
+    assert(count(LINK_SERVER, 1000) == 0);
+    puts("lights: ok");
+}

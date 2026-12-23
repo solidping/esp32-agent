@@ -3,77 +3,43 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "esp_crt_bundle.h"
-#include "esp_http_client.h"
 #include "esp_log.h"
-#include "settings.h"
+#include "http.h"
+
+#define VERSION_PATH "/api/mgmt/version"
 
 static const char *TAG = "server";
 
-typedef struct {
-    char data[1024];
-    size_t len;
-} body_t;
-
-static esp_err_t on_event(esp_http_client_event_t *event)
+// Keeps the address the server redirects to, http to https most of the time: signed requests
+// follow no redirect.
+static void follow_redirect(char *url, const char *location)
 {
-    body_t *body = event->user_data;
-    if (event->event_id == HTTP_EVENT_ON_CONNECTED) {
-        body->len = 0; // A redirect starts a new answer.
-    } else if (event->event_id == HTTP_EVENT_ON_DATA) {
-        size_t room = sizeof(body->data) - 1 - body->len;
-        size_t len = (size_t)event->data_len < room ? (size_t)event->data_len : room;
-        memcpy(body->data + body->len, event->data, len);
-        body->len += len;
+    size_t len = strlen(location);
+    size_t path_len = strlen(VERSION_PATH);
+    if (len <= path_len || strcmp(location + len - path_len, VERSION_PATH) != 0 ||
+        strncmp(location, "http", 4) != 0 || len - path_len > SERVER_URL_MAX) {
+        return;
     }
-    return ESP_OK;
+    memcpy(url, location, len - path_len);
+    url[len - path_len] = '\0';
 }
 
-static bool parse_version(const char *json, char *version, size_t version_size)
-{
-    const char *value = strstr(json, "\"version\"");
-    if (value == NULL) {
-        return false;
-    }
-    value += strlen("\"version\"");
-    value += strspn(value, " \t\r\n:");
-    if (*value++ != '"') {
-        return false;
-    }
-    size_t len = strcspn(value, "\"\\");
-    if (value[len] != '"' || len == 0 || len >= version_size) {
-        return false;
-    }
-    memcpy(version, value, len);
-    version[len] = '\0';
-    return true;
-}
-
-bool server_check(const char *url, char *version, size_t version_size)
+bool server_check(char *url, char *version, size_t version_size)
 {
     char full_url[SERVER_URL_MAX + 32];
-    snprintf(full_url, sizeof(full_url), "%s/api/mgmt/version", url);
+    snprintf(full_url, sizeof(full_url), "%s" VERSION_PATH, url);
 
-    static body_t body; // One check runs at a time.
-    memset(&body, 0, sizeof(body));
-    esp_http_client_config_t config = {
-        .url = full_url,
-        .event_handler = on_event,
-        .user_data = &body,
-        .timeout_ms = 10000,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-    };
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (client == NULL) {
+    static http_answer_t answer; // One check runs at a time.
+    if (!http_get(full_url, &answer)) {
         return false;
     }
-    esp_err_t err = esp_http_client_perform(client);
-    int status = esp_http_client_get_status_code(client);
-    esp_http_client_cleanup(client);
-
-    if (err != ESP_OK || status != 200) {
-        ESP_LOGW(TAG, "%s: %s, HTTP status %d", full_url, esp_err_to_name(err), status);
+    if (answer.status != 200) {
+        ESP_LOGW(TAG, "%s: HTTP status %d", full_url, answer.status);
         return false;
     }
-    return parse_version(body.data, version, version_size);
+    if (!json_text(answer.body, "version", version, version_size)) {
+        return false;
+    }
+    follow_redirect(url, answer.location);
+    return true;
 }

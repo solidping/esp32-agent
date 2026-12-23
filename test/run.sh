@@ -6,6 +6,7 @@ IDF_VERSION=$(sed -n 's/^IDF_VERSION := //p' Makefile)
 
 cp dist/solidping-esp32-agent-qemu.bin build-qemu/flash.bin
 truncate -s 4M build-qemu/flash.bin
+rm -rf build-qemu/site
 
 docker rm -f esp32-agent-qemu >/dev/null 2>&1 || true
 docker run -d --name esp32-agent-qemu --network host -v "$PWD/build-qemu:/build" \

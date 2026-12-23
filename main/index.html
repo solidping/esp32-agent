@@ -27,7 +27,7 @@ p { margin: 0 0 20px; }
 label, legend { display: block; margin: 0 0 6px; padding: 0; color: var(--heading); font-weight: 600; }
 fieldset { margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
 .field { margin-bottom: 20px; }
-input:not([type=radio]) {
+input:not([type=radio], [type=checkbox]) {
   width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--heading); font: inherit;
 }
@@ -40,7 +40,7 @@ input:not([type=radio]) {
 .networks label + label { border-top: 1px solid var(--border); }
 .networks label:has(:checked) { background: var(--tint); }
 .networks label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-.networks input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.networks input, .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 .networks .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .networks small { color: var(--muted); text-align: right; }
 .row { position: relative; }
@@ -49,8 +49,10 @@ input:not([type=radio]) {
 button { min-height: 44px; border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
 .primary { width: 100%; min-height: 48px; background: #175ee8; color: #fff; }
 .link { padding: 0 12px; background: none; color: var(--accent); }
-#rescan { margin-left: -12px; }
-#error { padding: 12px; border: 1px solid currentColor; border-radius: 8px; color: var(--error); }
+.check { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0 0 20px; font-weight: 400; }
+#rescan, #edit { margin-left: -12px; }
+#edit { margin-top: 12px; }
+#error, #notice { padding: 12px; border: 1px solid currentColor; border-radius: 8px; color: var(--error); }
 ol { margin: 0 0 24px; padding: 0; list-style: none; }
 ol li { display: flex; gap: 12px; padding: 8px 0; color: var(--muted); overflow-wrap: anywhere; }
 ol li::before { content: "○"; width: 20px; flex: none; text-align: center; }
@@ -61,10 +63,10 @@ ol li.ok::before { content: "✓"; }
 @media (prefers-reduced-motion: reduce) { ol li.now::before { animation: none; } }
 .code {
   display: block; margin: 0 0 20px; padding: 20px 8px; border-radius: 8px; background: var(--tint);
-  color: var(--heading); font: 600 34px/1.2 ui-monospace, Menlo, monospace; text-align: center;
+  color: var(--heading); font: 600 min(34px, 8vw)/1.2 ui-monospace, Menlo, monospace; text-align: center;
   user-select: all; -webkit-user-select: all;
 }
-.note { color: var(--muted); font-size: 14px; }
+.note { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
 footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
 </style>
 </head>
@@ -92,9 +94,15 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
         </div>
       </div>
       <div class="field">
+        <label for="setup-code">Setup code (optional)</label>
+        <input id="setup-code" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" aria-describedby="setup-code-note">
+        <p class="note" id="setup-code-note">Copied from SolidPing, in Register an agent. Without it, you approve the device in SolidPing afterwards.</p>
+      </div>
+      <div class="field" id="server-field">
         <label for="server">SolidPing server</label>
         <input id="server" type="url" inputmode="url" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
       </div>
+      <label class="check"><input id="auto-update" type="checkbox"> Update the device automatically</label>
       <button class="primary">Connect</button>
     </form>
   </section>
@@ -105,24 +113,32 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
     <ol>
       <li id="step-join"></li>
       <li id="step-server"></li>
+      <li id="step-connect"></li>
     </ol>
     <p id="lost" role="status" hidden>Your phone left the SolidPing hotspot. Join it again in your Wi-Fi settings: this page then continues.</p>
   </section>
 
   <section id="done-view" hidden>
-    <h1 tabindex="-1">Device connected</h1>
+    <h1 tabindex="-1">Approve this device</h1>
+    <p id="notice" role="alert" hidden></p>
     <p id="summary"></p>
     <label for="code">Device code</label>
     <output class="code" id="code"></output>
-    <p>Write it down: you type it in SolidPing to approve this device.</p>
-    <p class="note">Prototype: SolidPing does not accept device codes yet.</p>
-    <button class="primary" id="finish">Finish and close the hotspot</button>
+    <p>Copy the link, then paste it in your browser. This window closes with the hotspot, as soon as the link is copied.</p>
+    <button class="primary" id="copy">Copy the link</button>
+    <button class="link" id="edit">Change the settings</button>
+  </section>
+
+  <section id="connected-view" hidden>
+    <h1 tabindex="-1">The device is connected</h1>
+    <p id="connected"></p>
+    <p>That's all. This window closes with the hotspot.</p>
+    <button class="primary" id="close">Finish</button>
   </section>
 
   <section id="closed-view" hidden>
-    <h1 tabindex="-1">Setup finished</h1>
-    <p>The hotspot is closing. You can go back to your usual Wi-Fi.</p>
-    <p>Device code: <strong id="code-again"></strong></p>
+    <h1 tabindex="-1" id="closed-title"></h1>
+    <p id="closed-text"></p>
     <p class="note">To change the network later, hold the device's button for 5 seconds.</p>
   </section>
 
@@ -140,19 +156,24 @@ const ERRORS = {
   saveFailed: () => "The device could not save its settings. Unplug it, plug it back in and try again.",
   invalidSsid: () => "Choose a Wi-Fi network.",
   invalidPassword: () => "A Wi-Fi password has at least 8 characters.",
+  invalidSetupCode: () => "This is not a setup code. Copy it again in SolidPing, or leave the field empty.",
   invalidServerUrl: () => "The server address must start with https:// or http://.",
   busy: () => "The device is still trying the previous settings. Wait a moment and try again.",
   offline: () => "The device does not answer. Check that your phone is on the SolidPing hotspot.",
 };
 let networks = [];
 let polling = false;
+let link = "";
+let usesCode = false;
+let editing = false; // back on the form after a setup that worked
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "X-Setup": "1" }, body });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function show(view) {
-  for (const id of ["form-view", "progress-view", "done-view", "closed-view"]) $(id).hidden = id !== view;
+  for (const id of ["form-view", "progress-view", "done-view", "connected-view", "closed-view"]) $(id).hidden = id !== view;
   $(view).querySelector("h1").focus();
+  scrollTo(0, 0);
 }
 
 function showError(code, status = {}) {
@@ -161,11 +182,18 @@ function showError(code, status = {}) {
   $("error").scrollIntoView({ block: "center" });
 }
 
+// "https://solidping.io#spe_...": the server, and a token to enroll one device.
+function parseSetupCode() {
+  const [, serverUrl, token] = $("setup-code").value.trim().match(/^(https?:\/\/[^#\s]+)#(spe_\w+)$/) || [];
+  return token && { serverUrl, token };
+}
+
 const selected = () => document.querySelector("[name=network]:checked")?.value;
 
 function updateFields() {
   const network = networks.find(n => n.ssid === selected());
   $("other-field").hidden = selected() !== OTHER;
+  $("server-field").hidden = !!parseSetupCode();
   $("password-field").hidden = !!network && !network.secured;
 }
 
@@ -200,25 +228,49 @@ async function rescan() {
   $("rescan").textContent = "Search again";
 }
 
+const NOTICES = {
+  noRoom: "SolidPing approved this device, but your plan has no room for another agent. Remove one, or change your plan: the device then connects by itself.",
+  revoked: "This device was revoked in SolidPing. Set it up again with a new setup code.",
+};
+
+// Shows how far the device is. False when there is nothing more to wait for.
 function renderStatus(status) {
-  if (status.phase === "joining" || status.phase === "checkingServer") {
-    const joined = status.phase === "checkingServer";
-    $("step-join").textContent = joined ? `Joined “${status.ssid}”` : `Joining “${status.ssid}”`;
-    $("step-join").className = joined ? "ok" : "now";
-    $("step-server").textContent = `Checking ${status.serverUrl}`;
-    $("step-server").className = joined ? "now" : "";
-    if ($("progress-view").hidden) show("progress-view");
-    return true;
-  }
-  if (status.phase === "done") {
-    $("summary").textContent = `It joined “${status.ssid}” and reaches SolidPing ${status.serverVersion} at ${status.serverUrl}.`;
-    $("code").textContent = $("code-again").textContent = status.deviceCode;
-    show("done-view");
-  } else {
+  if (status.phase === "idle" || status.phase === "error") {
     show("form-view");
     if (status.phase === "error") showError(status.error, status);
+    return false;
   }
-  return false;
+  const step = { joining: 0, checkingServer: 1, done: 2 }[status.phase];
+  const connected = status.connection === "online";
+  const waits = status.setupCode === "sent" || status.setupCode === "accepted"; // else it needs an approval
+  if (step === 2 && connected) {
+    $("connected").textContent = `It joined “${status.ssid}” and is in SolidPing, at ${status.serverUrl}.`;
+    show("connected-view");
+    return false;
+  }
+  if (step === 2 && (!waits || NOTICES[status.connection])) {
+    const notice = NOTICES[status.connection]
+      || (status.setupCode === "refused" && "The setup code expired or was already used. Approve the device instead.");
+    $("notice").hidden = !notice;
+    if (notice && $("notice").textContent !== notice) $("notice").textContent = notice;
+    $("summary").textContent = `It joined “${status.ssid}” and reaches SolidPing ${status.serverVersion} at ${status.serverUrl}.`;
+    $("code").textContent = status.deviceCode;
+    link = `${status.serverUrl}/d/agent?code=${status.deviceCode}`;
+    if ($("done-view").hidden) show("done-view");
+    return true;
+  }
+  const texts = [
+    [`Joining “${status.ssid}”`, `Joined “${status.ssid}”`],
+    [`Checking ${status.serverUrl}`, `Reached ${status.serverUrl}`],
+    ["Connecting to SolidPing"],
+  ];
+  ["step-join", "step-server", "step-connect"].forEach((id, i) => {
+    $(id).textContent = texts[i][step > i ? 1 : 0];
+    $(id).className = step > i ? "ok" : step === i ? "now" : "";
+  });
+  $("step-connect").hidden = !waits && !usesCode;
+  if ($("progress-view").hidden) show("progress-view");
+  return true;
 }
 
 async function poll() {
@@ -229,7 +281,8 @@ async function poll() {
       const response = await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout(4000) });
       misses = 0;
       $("lost").hidden = true;
-      if (!renderStatus(await response.json())) break;
+      const status = await response.json();
+      if (editing || !$("closed-view").hidden || !renderStatus(status)) break;
     } catch {
       // Expected for a few seconds: the hotspot changes channel when the device joins the network.
       if (++misses >= 4) $("lost").hidden = false;
@@ -240,6 +293,7 @@ async function poll() {
 }
 
 $("networks").addEventListener("change", updateFields);
+$("setup-code").addEventListener("input", updateFields);
 $("rescan").addEventListener("click", rescan);
 $("show").addEventListener("click", () => {
   const visible = $("password").type === "password";
@@ -256,10 +310,17 @@ $("form").addEventListener("submit", async event => {
   const password = $("password-field").hidden ? "" : $("password").value;
   const network = networks.find(n => n.ssid === ssid);
   if (network?.secured && password.length < 8) return showError("invalidPassword");
+  const setupCode = parseSetupCode();
+  if (!setupCode && $("setup-code").value.trim()) return showError("invalidSetupCode");
+  usesCode = !!setupCode;
+  editing = false;
   button.disabled = true;
   try {
     const response = await post("/api/setup",
-      new URLSearchParams({ ssid, password, serverUrl: $("server").value.trim() }));
+      new URLSearchParams({
+        ssid, password, serverUrl: setupCode?.serverUrl || $("server").value.trim(),
+        manualUpdates: $("auto-update").checked ? 0 : 1, ...(setupCode && { enrollmentToken: setupCode.token }),
+      }));
     if (response.ok) poll();
     else showError((await response.text()).trim());
   } catch {
@@ -268,16 +329,51 @@ $("form").addEventListener("submit", async event => {
   button.disabled = false;
 });
 
-$("finish").addEventListener("click", async () => {
-  try { await post("/api/finish"); } catch { /* the hotspot may already be gone */ }
+function copy(text) {
+  // navigator.clipboard needs HTTPS.
+  const area = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+  document.body.append(area);
+  area.select();
+  area.setSelectionRange(0, text.length);
+  const copied = document.execCommand("copy");
+  area.remove();
+  return copied;
+}
+
+// Closes the hotspot, and this window with it on most phones: the last words must be read before.
+async function finish(title, text) {
+  $("closed-title").textContent = title;
+  $("closed-text").textContent = text;
   show("closed-view");
+  try { await post("/api/finish"); } catch { /* the hotspot may already be gone */ }
+}
+
+$("copy").addEventListener("click", () => {
+  if (!copy(link) && !$("copy").dataset.warned) {
+    $("copy").dataset.warned = true;
+    $("copy").textContent = "Not copied: note the code, then continue";
+    return;
+  }
+  finish("Now open your browser", $("copy").dataset.warned
+    ? `In SolidPing, open Organization, Private locations, Register an agent, and type the code ${$("code").textContent}.`
+    : "Paste the link you copied, once your phone is back on its usual network.");
 });
+
+$("edit").addEventListener("click", () => {
+  editing = true;
+  $("setup-code").value = "";
+  updateFields();
+  show("form-view");
+});
+
+$("close").addEventListener("click", () => finish("The device is ready", "You can go back to SolidPing."));
 
 async function start() {
   try {
     const status = await (await fetch("/api/status", { cache: "no-store" })).json();
     networks = (await (await fetch("/api/networks")).json()).data;
     $("server").value = status.serverUrl;
+    $("auto-update").checked = !status.manualUpdates;
     $("about").textContent = `${status.board}, firmware ${status.version}`;
     renderNetworks(status.ssid || status.savedSsid);
     if (renderStatus(status)) poll();

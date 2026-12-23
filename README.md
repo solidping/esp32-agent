@@ -3,20 +3,23 @@
 Firmware that turns a small ESP32 board into a [SolidPing](https://github.com/solidping/solidping)
 monitoring agent, set up from a phone, without an app.
 
-Status: prototype. The board can be set up and reaches the server. It does not enroll or run checks
-yet, and SolidPing does not accept device codes yet.
+Status: prototype. The board is set up, approved and connected to SolidPing, where it shows online. It
+does not run checks yet. It needs a SolidPing server with
+[device codes](https://github.com/solidping/solidping/pull/1778).
 
 ## Boards
 
-| Board | `BOARD=` | Button | Status LED |
-|---|---|---|---|
-| [M5Stack NanoC6](https://docs.m5stack.com/en/core/M5NanoC6) | `m5nanoc6` | front button | blue LED |
+| Board | `BOARD=` | Button | Blinking LED | Colour LED |
+|---|---|---|---|---|
+| [M5Stack NanoC6](https://docs.m5stack.com/en/core/M5NanoC6) | `m5nanoc6` | front button | blue LED | RGB LED |
 
-To add one, write `boards/<name>.defaults`: chip, console, button and LED pins. It needs 4 MB of flash.
+To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (-1 for what the board does not have). It needs 4 MB of flash.
 
 ## Flash
 
-Plug the board into a computer, without pressing its button, then (with [uv](https://docs.astral.sh/uv/)):
+From a browser: <https://esp32-agent.solidping.io> installs the last release over USB, with Chrome or Edge.
+
+From a terminal: plug the board into a computer, without pressing its button, then (with [uv](https://docs.astral.sh/uv/)):
 
 ```bash
 scripts/flash.sh /dev/cu.usbmodem11401 dist/solidping-esp32-agent-m5nanoc6.bin
@@ -30,24 +33,51 @@ If the board is not found, hold its button while plugging it in.
 
 ## Set it up
 
-1. Join the `SolidPing-XXXX` hotspot with the phone. The setup page opens by itself on most phones,
-   otherwise open <http://192.168.71.1>.
-2. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, check the server URL.
-3. The page says whether the network and the server answer, then shows the device code.
+1. In SolidPing, on the phone: Organization, Private locations, **Register an agent**. Choose the location,
+   then **Get a setup code** and copy it.
+2. Join the `SolidPing-XXXX` hotspot. The setup page opens by itself on most phones, otherwise open
+   <http://192.168.71.1>.
+3. Choose the Wi-Fi network (2.4 GHz only on most ESP32), type its password, paste the setup code and tap
+   **Connect**. The page says when the board is connected to SolidPing. **Finish** closes the hotspot, and
+   the window with it on most phones.
 
-Settings are saved only when both answer. The USB console shows the hotspot's name and the logs:
+Without a setup code, check the server URL instead. The page then shows the board's device code and copies a
+link: paste it in a browser to approve the board. Typing the code in **Register an agent** does the same.
+Until then the board asks every 5 seconds for 10 minutes, then twice as long after each refusal, up to a day.
+Press its button to ask at once.
+
+The device code never changes. To see it again, hold the button for 5 seconds and join the hotspot.
+
+Settings are saved only when both the network and the server answer. The USB console shows the hotspot's name and the logs:
 `uvx --from pyserial pyserial-miniterm /dev/cu.usbmodem* 115200` on a Mac.
 
-| LED | |
+| Blue LED | |
 |---|---|
-| Slow blink (1 s) | Setup: the hotspot is open |
-| Fast blink | Joining the Wi-Fi network |
-| Steady | Online |
+| Slow blink (1 s) | Waiting for the Wi-Fi: the setup is not done, or the network is out of reach |
+| Fast blink | On the Wi-Fi, waiting for SolidPing: approve the device code. Also when the server does not answer, the agent was revoked, or the plan has no room for it: the console tells which. |
+| 1 flash | The connection was lost |
+| 2 flashes | The Wi-Fi is connected, for the first time or again |
+| 3 flashes, then off | Connected to SolidPing |
+
+| Colour LED (dim) | |
+|---|---|
+| Red | No Wi-Fi, or the setup is under way |
+| Yellow | On the Wi-Fi, not connected to SolidPing: not approved yet, or the server does not answer |
+| Green | Connected to SolidPing |
 
 | Button | |
 |---|---|
-| Hold 5 s (LED steady), release | Open the hotspot again. The settings and the device code are kept. It closes after 10 idle minutes. |
-| Hold 15 s (LED flickers), release | Erase everything, device code included |
+| Press | Ask SolidPing again now, instead of waiting for the next try |
+| Hold 5 s (blue LED steady), release | Open the hotspot again. The settings and the device code are kept. It closes after 10 idle minutes. |
+| Hold 15 s (blue LED flickers), release | Erase everything, device code included |
+
+## Updates
+
+Five minutes after its start, then every day, the board looks for a new release on
+<https://esp32-agent.solidping.io>, installs it in its second application slot and restarts. A new version
+that cannot look for updates itself within 10 minutes, or that restarts before it did, is given up: the
+board goes back to the previous version and waits for the next release. "Update the device automatically", on
+the setup page, turns this off. The `update` command of the USB console looks at once.
 
 ## Security
 
@@ -55,8 +85,12 @@ Settings are saved only when both answer. The USB console shows the hotspot's na
   not encrypted: somebody in range could read it during the setup. After the first setup, the hotspot
   only opens for whoever presses the button.
 - The setup page answers on the hotspot only, never on the network the board joins.
-- The private key (P-256) is created on the board and never leaves it. The device code is the start of
-  the SHA-256 of the public key (40 bits, Crockford base32).
+- The private key (Ed25519) is created on the board and never leaves it. The device code is the start of
+  the SHA-256 of the public key (60 bits, Crockford base32), so it approves this board only.
+- Every request is signed with that key and the current time. The board has no clock of its own: it takes
+  the time from the server's answers.
+- Updates are signed (Ed25519). The board refuses a file that the release key did not sign, for its model and
+  its version, and never installs an older version.
 - Flash is not encrypted yet: whoever takes the board can read the Wi-Fi password and the key.
 
 ## Develop
@@ -70,4 +104,7 @@ make test                 # firmware in QEMU, page in Chromium (needs Node 24 an
 ```
 
 QEMU has no radio: `main/wifi_fake.c` replaces `main/wifi.c` there. A change to `wifi.c` or `dns.c` needs
-a try on a real board, with an iPhone and an Android phone.
+a try on a real board, with an iPhone and an Android phone. The tests play the SolidPing server, over HTTP.
+
+`components/monocypher/` is a copy of [Monocypher](https://monocypher.org) 4.0.2, for Ed25519: SolidPing
+agents sign with it, and mbedTLS does not have it.

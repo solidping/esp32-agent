@@ -83,6 +83,7 @@ static void worker(void *arg)
         }
         ESP_LOGI(TAG, "done: %s, SolidPing %s", request.server_url, version);
         taskENTER_CRITICAL(&s_lock);
+        strlcpy(s_status.server_url, request.server_url, sizeof(s_status.server_url));
         strlcpy(s_status.server_version, version, sizeof(s_status.server_version));
         s_status.phase = SETUP_DONE;
         s_last_use = esp_timer_get_time();
@@ -144,6 +145,13 @@ void setup_close(void)
 bool setup_is_open(void)
 {
     return s_open;
+}
+
+bool setup_lets_connect(void)
+{
+    setup_status_t status;
+    setup_get_status(&status);
+    return !s_open || status.phase == SETUP_DONE;
 }
 
 bool setup_try(const settings_t *settings)

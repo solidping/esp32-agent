@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "connection.h"
 #include "esp_app_desc.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -13,7 +14,7 @@
 #include "wifi.h"
 
 #define NETWORKS_MAX 20
-#define BODY_MAX 1200 // every byte of the longest values, percent-encoded
+#define BODY_MAX 1400 // every byte of the longest values, percent-encoded
 
 static const char *TAG = "portal";
 
@@ -135,6 +136,10 @@ static esp_err_t post_scan(httpd_req_t *req)
 static esp_err_t get_status(httpd_req_t *req)
 {
     static const char *const PHASES[] = {"idle", "joining", "checkingServer", "done", "error"};
+    static const char *const CONNECTIONS[] = {
+        [CONNECTION_OFFLINE] = "offline", [CONNECTION_PENDING] = "pending", [CONNECTION_NO_ROOM] = "noRoom",
+        [CONNECTION_REVOKED] = "revoked", [CONNECTION_ONLINE] = "online",
+    };
     if (!from_hotspot(req)) {
         return refuse(req);
     }
@@ -153,7 +158,12 @@ static esp_err_t get_status(httpd_req_t *req)
     send_field(req, ",\"deviceCode\":", identity_device_code());
     send_field(req, ",\"board\":", CONFIG_AGENT_BOARD_NAME);
     send_field(req, ",\"version\":", esp_app_get_description()->version);
-    httpd_resp_sendstr_chunk(req, "}");
+    send_field(req, ",\"connection\":", CONNECTIONS[connection_state()]);
+    token_answer_t answer = connection_token_answer();
+    send_field(req, ",\"setupCode\":", answer == TOKEN_ACCEPTED ? "accepted"
+                                      : answer == TOKEN_REFUSED ? "refused"
+                                      : settings.enrollment_token[0] ? "sent" : "none");
+    httpd_resp_sendstr_chunk(req, settings.manual_updates ? ",\"manualUpdates\":true}" : ",\"manualUpdates\":false}");
     return httpd_resp_send_chunk(req, NULL, 0);
 }
 
@@ -214,6 +224,17 @@ static bool normalize_url(char *url)
     return true;
 }
 
+// Letters, digits and underscores: it is sent as is in JSON.
+static bool is_token(const char *value)
+{
+    for (; *value != '\0'; value++) {
+        if (!isalnum((unsigned char)*value) && *value != '_') {
+            return false;
+        }
+    }
+    return true;
+}
+
 static esp_err_t post_setup(httpd_req_t *req)
 {
     if (!from_hotspot(req) || !from_page(req)) {
@@ -247,6 +268,13 @@ static esp_err_t post_setup(httpd_req_t *req)
         !normalize_url(settings.server_url)) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidServerUrl");
     }
+    if (strstr(body, "enrollmentToken=") != NULL &&
+        (!form_value(body, "enrollmentToken", settings.enrollment_token, sizeof(settings.enrollment_token)) ||
+         !is_token(settings.enrollment_token))) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidSetupCode");
+    }
+    char value[2];
+    settings.manual_updates = form_value(body, "manualUpdates", value, sizeof(value)) && value[0] == '1';
     memset(body, 0, sizeof(body));
     if (!setup_try(&settings)) {
         httpd_resp_set_status(req, "409 Conflict");

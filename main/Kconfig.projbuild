@@ -4,6 +4,10 @@ menu "SolidPing agent"
         string "Board name"
         default "ESP32"
 
+    config AGENT_BOARD_ID
+        string "Board id: the name of boards/<id>.defaults, and of its updates"
+        default "esp32"
+
     config AGENT_BUTTON_GPIO
         int "Button GPIO, active low (-1: none)"
         default -1
@@ -12,9 +16,33 @@ menu "SolidPing agent"
         int "Status LED GPIO, active high (-1: none)"
         default -1
 
+    config AGENT_RGB_GPIO
+        int "WS2812 RGB LED data GPIO (-1: none)"
+        default -1
+
+    config AGENT_RGB_POWER_GPIO
+        int "GPIO that powers the RGB LED, active high (-1: always powered)"
+        default -1
+
     config AGENT_DEFAULT_SERVER_URL
         string "Default server URL"
         default "https://solidping.io"
+
+    config AGENT_UPDATE_URL
+        string "Address of the updates"
+        default "https://esp32-agent.solidping.io/update"
+
+    config AGENT_UPDATE_KEY
+        string "Public key (Ed25519, base64) that signs the updates (empty: no updates)"
+        default ""
+
+    config AGENT_UPDATE_DELAY_S
+        int "Seconds between the start and the first look for an update"
+        default 300
+
+    config AGENT_UPDATE_CONFIRM_S
+        int "Seconds a new firmware has to prove that it works"
+        default 600
 
     config AGENT_FAKE_WIFI
         bool "Fake Wi-Fi over Ethernet (QEMU tests only)"

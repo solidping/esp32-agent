@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "connection.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -10,14 +11,17 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "identity.h"
+#include "lights.h"
 #include "settings.h"
 #include "setup.h"
+#include "update.h"
 #include "wifi.h"
 
 #define TICK_MS 50
 #define HOLD_SETUP_MS 5000
 #define HOLD_ERASE_MS 15000
 #define BANNER_MS 15000
+#define RGB_LOW 6 // of 255: a light in a dark room, not a lamp
 
 static const char *TAG = "agent";
 
@@ -51,8 +55,10 @@ static void handle_console(void)
             fflush(stdout);
             vTaskDelay(pdMS_TO_TICKS(100));
             board_restart_to_flash();
+        } else if (strcmp(line, "update") == 0) {
+            update_request();
         } else if (line[0] != '\0') {
-            printf("unknown command, try: flash\n");
+            printf("unknown command, try: flash, update\n");
         }
     }
     clearerr(stdin);
@@ -69,10 +75,12 @@ static void handle_button(uint32_t held_ms, bool released)
         esp_restart();
     } else if (held_ms >= HOLD_SETUP_MS) {
         setup_open();
+    } else {
+        connection_retry();
     }
 }
 
-static bool led_state(uint32_t now_ms, uint32_t held_ms)
+static bool blue_led(uint32_t now_ms, uint32_t held_ms, link_t link)
 {
     if (held_ms >= HOLD_ERASE_MS) {
         return now_ms / 100 % 2; // release now: erase
@@ -80,10 +88,30 @@ static bool led_state(uint32_t now_ms, uint32_t held_ms)
     if (held_ms >= HOLD_SETUP_MS) {
         return true; // release now: setup
     }
-    if (setup_is_open()) {
-        return now_ms / 1000 % 2; // slow blink: waiting for a phone
+    return lights_blue(now_ms, link);
+}
+
+static void rgb_led(link_t link)
+{
+    switch (link) {
+    case LINK_SERVER:
+        board_rgb(0, RGB_LOW, 0);
+        break;
+    case LINK_WIFI:
+        board_rgb(RGB_LOW, RGB_LOW * 2 / 3, 0); // yellow: with as much green as red it looks green
+        break;
+    default:
+        board_rgb(RGB_LOW, 0, 0);
     }
-    return wifi_is_online() || now_ms / 250 % 2; // steady: online, fast blink: joining
+}
+
+static link_t current_link(void)
+{
+    // During a setup the board leaves its server, and waits for the next network.
+    if (!setup_lets_connect() || !wifi_is_online()) {
+        return LINK_NONE;
+    }
+    return connection_state() == CONNECTION_ONLINE ? LINK_SERVER : LINK_WIFI;
 }
 
 void app_main(void)
@@ -95,6 +123,8 @@ void app_main(void)
     wifi_init();
     identity_init(); // after the radio, see identity.h
     setup_init();
+    connection_init();
+    update_init();
     ESP_LOGI(TAG, CONFIG_AGENT_BOARD_NAME ", device code %s", identity_device_code());
 
     settings_t settings;
@@ -112,7 +142,9 @@ void app_main(void)
         bool pressed = board_button_pressed();
         handle_button(held, !pressed && held > 0);
         held = pressed ? held + TICK_MS : 0;
-        board_led(led_state(now, held));
+        link_t link = current_link();
+        board_led(blue_led(now, held, link));
+        rgb_led(link);
         setup_tick();
         handle_console();
         if (setup_is_open() && (last_banner == 0 || now - last_banner >= BANNER_MS)) {
