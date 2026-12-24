@@ -57,6 +57,7 @@ Settings are saved only when both the network and the server answer. The USB con
 | 1 flash | The connection was lost |
 | 2 flashes | The Wi-Fi is connected, for the first time or again |
 | 3 flashes, then off | Connected to SolidPing |
+| Lit half a second, off for one second | An update is being installed: keep the board plugged in |
 
 | Colour LED (dim, unless said otherwise) | |
 |---|---|
@@ -65,6 +66,7 @@ Settings are saved only when both the network and the server answer. The USB con
 | Green | Connected to SolidPing |
 | Bright white | A check runs |
 | Bright green or red, for a moment | It ended: up, or anything else |
+| Bright blue, cyan, white, again and again | An update is being installed: keep the board plugged in |
 
 | Button | |
 |---|---|

@@ -9,6 +9,15 @@ typedef enum {
     LINK_SERVER, // connected to SolidPing
 } link_t;
 
+typedef enum {
+    UPDATE_BLUE,
+    UPDATE_CYAN,
+    UPDATE_WHITE,
+} update_light_t;
+
+// What the RGB LED shows while an update is installed, in turn. The blue LED is lit on UPDATE_BLUE.
+update_light_t lights_update(uint32_t now_ms);
+
 // Whether the blue LED is lit, from how far the board got. Call it often, with a clock that never goes
 // back. It blinks slowly on LINK_NONE, fast on LINK_WIFI, and is off on LINK_SERVER. Between two of them
 // it flashes: once when something was lost, twice when the Wi-Fi is there, three times when the server is.
