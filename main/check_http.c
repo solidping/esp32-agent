@@ -434,6 +434,14 @@ static void read_body(probe_t *probe, check_result_t *result)
     }
 }
 
+static const char *step_of(const dial_t *dial)
+{
+    return dial->dns_ms < 0                ? "looking for the address"
+           : dial->connect_ms < 0          ? "connecting"
+           : dial->tls && dial->tls_ms < 0 ? "agreeing on encryption (TLS)"
+                                           : "waiting for the answer";
+}
+
 static void run(probe_t *probe, check_result_t *result)
 {
     int64_t start = esp_timer_get_time();
@@ -448,9 +456,11 @@ static void run(probe_t *probe, check_result_t *result)
         redirect_ms = elapsed_ms(start);
         ttfb_ms = -1;
         if (!request_once(probe, deadline, &ttfb_ms)) {
-            bool timeout = probe->dial.error == DIAL_TIMEOUT;
-            check_fail(result, timeout ? CHECK_TIMEOUT : CHECK_DOWN, "%s",
-                       timeout ? "request timed out" : probe->dial.message);
+            if (probe->dial.error == DIAL_TIMEOUT) {
+                check_fail(result, CHECK_TIMEOUT, "request timed out while %s", step_of(&probe->dial));
+            } else {
+                check_fail(result, CHECK_DOWN, "%s", probe->dial.message);
+            }
             hop = HOP_FAILED;
         } else {
             hop = follow(probe, chain, result);

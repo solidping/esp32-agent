@@ -450,7 +450,7 @@ test("the board checks a web page", async () => {
   assert.deepEqual([requests.at(-1).method, requests.at(-1).body], ["POST", '{"é":1}']);
 
   const slow = await check("http", { url: `${HTTP}/slow`, timeout: "500ms" });
-  assert.deepEqual([slow.status, slow.output.error], [TIMEOUT, "request timed out"]);
+  assert.deepEqual([slow.status, slow.output.error], [TIMEOUT, "request timed out while waiting for the answer"]);
   assert.ok(slow.duration >= 500 && slow.duration < 1500);
 });
 
