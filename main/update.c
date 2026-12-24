@@ -37,6 +37,7 @@ typedef struct {
 static uint8_t s_key[32];
 static esp_timer_handle_t s_deadline;
 static volatile bool s_requested;
+static volatile bool s_installing;
 
 static bool parse_version(const char *text, unsigned out[3])
 {
@@ -233,7 +234,9 @@ static void run(void *arg)
         s_requested = false;
         bool answered = look(&release);
         if (answered && is_wanted(&release)) {
+            s_installing = true;
             install(&release);
+            s_installing = false;
             answered = false;
         }
         wait(answered ? DAY_S : RETRY_S);
@@ -263,4 +266,9 @@ void update_init(void)
 void update_request(void)
 {
     s_requested = true;
+}
+
+bool update_is_installing(void)
+{
+    return s_installing;
 }

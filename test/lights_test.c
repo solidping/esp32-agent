@@ -60,5 +60,11 @@ int main(void)
     assert(lights_check(now + 9350, 3, 2, 1) == LIGHT_CHECKING);
     assert(lights_check(now + 9400, 3, 3, 1) == LIGHT_GOOD);
     assert(lights_check(now + 9700, 3, 3, 1) == LIGHT_NONE);
+
+    // An update: three colours, half a second each, again and again.
+    for (uint32_t ms = 0; ms < 9000; ms += TICK_MS) {
+        assert(lights_update(ms) == (update_light_t)(ms / 500 % 3));
+    }
+    assert(lights_update(0) == UPDATE_BLUE && lights_update(500) == UPDATE_CYAN && lights_update(1499) == UPDATE_WHITE);
     puts("lights: ok");
 }

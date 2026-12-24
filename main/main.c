@@ -82,6 +82,11 @@ static void handle_button(uint32_t held_ms, bool released)
     }
 }
 
+static bool shows_update(void)
+{
+    return update_is_installing() && !setup_is_open(); // which it waits for
+}
+
 static bool blue_led(uint32_t now_ms, uint32_t held_ms, link_t link)
 {
     if (held_ms >= HOLD_ERASE_MS) {
@@ -90,11 +95,19 @@ static bool blue_led(uint32_t now_ms, uint32_t held_ms, link_t link)
     if (held_ms >= HOLD_SETUP_MS) {
         return true; // release now: setup
     }
+    if (shows_update()) {
+        return lights_update(now_ms) == UPDATE_BLUE;
+    }
     return lights_blue(now_ms, link);
 }
 
 static void rgb_led(uint32_t now_ms, link_t link)
 {
+    if (shows_update()) {
+        update_light_t light = lights_update(now_ms);
+        board_rgb(light == UPDATE_WHITE ? RGB_HIGH : 0, light == UPDATE_BLUE ? 0 : RGB_HIGH, RGB_HIGH);
+        return;
+    }
     checks_count_t checks = checks_count();
     switch (lights_check(now_ms, checks.started, checks.ended, checks.failed)) {
     case LIGHT_CHECKING:

@@ -6,6 +6,12 @@
 #define PAUSE_MS 800 // dark, before and after the flashes: they must not mix with the blinking
 #define CHECKING_MS 100
 #define RESULT_MS 300
+#define UPDATE_MS 500 // faster is a risk for people with photosensitive epilepsy
+
+update_light_t lights_update(uint32_t now_ms)
+{
+    return now_ms / UPDATE_MS % 3;
+}
 
 bool lights_blue(uint32_t now_ms, link_t link)
 {
