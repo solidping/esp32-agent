@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const { test, before, after } = require("node:test");
 const { chromium } = require("playwright");
+const targets = require("./targets.cjs");
 
 const BOARD = "http://127.0.0.1:8071";
 const SERVER = "http://10.0.2.2:4071"; // this machine, seen from QEMU
@@ -37,7 +38,7 @@ function sendUpdate(req, res) {
 }
 
 // Stand-in for SolidPing's side of the enrollment (server/internal/handlers/agentws/device.go).
-const solidping = { agent: "pending", token: "", tokens: [], publicKey: "", badSignatures: 0, badClocks: 0, sockets: [], pongs: 0, firstMessages: [] };
+const solidping = { agent: "pending", token: "", tokens: [], publicKey: "", badSignatures: 0, badClocks: 0, sockets: [], pongs: 0, firstMessages: [], jobs: [], results: [] };
 
 function signed(req, body, key = solidping.publicKey) {
   const { "x-sp-timestamp": timestamp, "x-sp-nonce": nonce, "x-sp-signature": signature } = req.headers;
@@ -98,10 +99,54 @@ function openSocket(req, socket) {
     for (let frame; (frame = nextFrame(received)); received = received.subarray(frame.size)) {
       if (frame.opcode === 0xa) solidping.pongs++;
       else if (!socket.described) socket.described = solidping.firstMessages.push(JSON.parse(frame.payload));
+      else if (frame.opcode === 1) answerMessage(socket, JSON.parse(frame.payload));
     }
   });
   solidping.sockets.push(socket);
 }
+
+// Hands out checks and takes their results, as SolidPing does.
+function answerMessage(socket, message) {
+  if (message.type === "claim") {
+    socket.claims = (socket.claims ?? 0) + 1;
+    sendMessage(socket, { type: "jobs", id: message.id, jobs: solidping.jobs.splice(0, message.maxJobs), retryInMs: 60_000 });
+  } else if (message.type === "result") {
+    solidping.results.push(message);
+    sendMessage(socket, { type: "ack", id: message.id });
+  } else {
+    assert.fail(`unexpected message ${JSON.stringify(message)}`);
+  }
+}
+
+// In two frames, as a long message can come.
+function sendMessage(socket, message) {
+  const text = Buffer.from(JSON.stringify(message));
+  const frame = (first, data) => Buffer.concat([Buffer.from([first, 126, data.length >> 8, data.length & 255]), data]);
+  socket.write(Buffer.concat([frame(0x01, text.subarray(0, 10)), frame(0x80, text.subarray(10))]));
+}
+
+let lastJob = 0;
+
+function addJob(type, config, more = {}) {
+  const uid = `job-${++lastJob}`;
+  solidping.jobs.push({ uid, checkUid: `check-${lastJob}`, type, config, period: "1m0s", scheduledAt: new Date().toISOString(), ...more });
+  return uid;
+}
+
+async function resultOf(uid, seconds) {
+  await until(`no result of ${uid}`, () => solidping.results.some(r => r.jobUid === uid), seconds);
+  const { status, duration, metrics, output } = solidping.results.find(r => r.jobUid === uid);
+  return { status, duration, metrics, output };
+}
+
+// Runs one check on the board.
+async function check(type, config, more) {
+  const uid = addJob(type, config, more);
+  sendMessage(solidping.sockets.at(-1), { type: "jobs-available" });
+  return resultOf(uid);
+}
+
+const UP = 3, DOWN = 4, TIMEOUT = 5, ERROR = 6;
 
 const status = async () => (await fetch(`${BOARD}/api/status`)).json();
 
@@ -170,6 +215,7 @@ async function until(what, done, seconds = 20) {
 const shot = async name => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 
 before(async () => {
+  targets.start();
   server = http.createServer((req, res) => {
     if (req.url === "/api/v1/agent/enroll-device" && req.method === "POST") return enroll(req, res);
     if (req.url.startsWith("/update/")) return sendUpdate(req, res);
@@ -186,6 +232,7 @@ before(async () => {
 
 after(async () => {
   await browser?.close();
+  targets.stop();
   server?.close();
   server?.closeAllConnections();
   for (const socket of solidping.sockets) socket.destroy();
@@ -329,15 +376,219 @@ test("with a setup code, the board is connected before the hotspot closes", asyn
   await until("the board describes itself", () => solidping.firstMessages.length === 2);
   assert.match(solidping.description.version, /^\d+\.\d+\.\d+/);
   assert.deepEqual({ ...solidping.description, version: "" },
-    { device: "QEMU", software: "esp32-agent", version: "", checkTypes: [], capabilities: ["ipv4"] });
+    { device: "QEMU", software: "esp32-agent", version: "", checkTypes: ["dns", "http", "icmp", "tcp"], capabilities: ["ipv4", "icmp"] });
   for (const message of solidping.firstMessages) {
-    assert.deepEqual(message, { type: "describe", autoUpgrade: false, ...solidping.description }, "first, and on every connection");
+    assert.deepEqual(message, { type: "describe", autoUpgrade: false, pool: { size: 4, fastLaneReserved: 0 }, ...solidping.description }, "first, and on every connection");
   }
 });
 
-test("a lost connection comes back, and a revoked board says so", async () => {
+const { PORTS, requests } = targets;
+const HTTP = `http://10.0.2.2:${PORTS.http}`;
+
+test("the board pings", async () => {
+  const { status, duration, metrics, output } = await check("icmp", { url: "ping://10.0.2.2", count: 3, interval: "50ms" });
+  assert.equal(status, UP, JSON.stringify(output));
+  assert.deepEqual(output, { host: "10.0.2.2", method: "icmp", ip: "10.0.2.2", ip_version: "IPv4" });
+  assert.deepEqual([metrics.packets_sent, metrics.packets_received, metrics.packet_loss_pct], [3, 3, 0]);
+  assert.ok(metrics.rtt_ms_min > 0 && metrics.rtt_ms_min <= metrics.rtt_ms_avg && metrics.rtt_ms_avg <= metrics.rtt_ms_max);
+  assert.equal(duration, metrics.rtt_ms_avg);
+
+  const late = await check("icmp", { host: "10.0.2.2", max_avg_rtt_ms: 0.0001 });
+  assert.equal(late.status, DOWN);
+  assert.match(late.output.error, /^avg rtt [\d.]+ ms > 0\.0 ms$/);
+
+  const lost = await check("icmp", { host: "10.0.2.77", count: 2, interval: "10ms", timeout: "300ms" });
+  assert.equal(lost.status, DOWN);
+  assert.equal(lost.output.error, "no successful ping responses");
+  assert.deepEqual(lost.metrics, { packets_sent: 2, packets_received: 0, packet_loss_pct: 100 });
+  assert.ok(lost.duration >= 300 && lost.duration < 1000);
+});
+
+test("the board checks a TCP port", async () => {
+  const tcp = { url: `tcp://10.0.2.2:${PORTS.tcp}` };
+  const open = await check("tcp", tcp);
+  assert.equal(open.status, UP);
+  assert.deepEqual(open.output, { host: "10.0.2.2", port: PORTS.tcp, ip_version: "IPv4", tls_enabled: false });
+  assert.ok(open.metrics.connection_time_ms > 0);
+
+  const closed = await check("tcp", { host: "10.0.2.2", port: PORTS.closed });
+  assert.equal(closed.status, DOWN);
+  assert.equal(closed.output.error, `10.0.2.2 port ${PORTS.closed}: connection refused`);
+
+  const silent = await check("tcp", { ...tcp, send_data: "hello", expect_data: "world", timeout: "500ms" });
+  assert.equal(silent.status, TIMEOUT);
+  assert.equal(silent.output.error, "no matching reply within 0.5 s (0 bytes received)");
+
+  const ping = { ...tcp, send_data: "PING\\r\\n", send_encoding: "escaped" };
+  const pong = await check("tcp", { ...ping, expect_data: "+PONG\\r\\n\\xff", expect_encoding: "escaped" });
+  assert.equal(pong.status, UP, JSON.stringify(pong.output));
+  assert.equal(pong.output.received_data, "+PONG\\r\\n\\xff");
+  assert.deepEqual([pong.metrics.bytes_sent, pong.metrics.bytes_received, pong.output.read_count], [6, 8, 2]);
+
+  const ended = await check("tcp", { ...ping, send_data: "QUIT\\r\\n", expect_data: "+PONG" });
+  assert.equal(ended.status, DOWN);
+  assert.equal(ended.output.error, "connection closed after 3 bytes without a matching reply");
+});
+
+test("the board checks a web page", async () => {
+  const page = await check("http", { url: `${HTTP}/a b?c#d`, headers: { "X-Test": "1" }, secretHeaders: { "X-Key": "k" }, basicAuth: "alice:pw" });
+  assert.equal(page.status, UP, JSON.stringify(page.output));
+  assert.deepEqual(page.output, { url: `${HTTP}/a b?c#d`, ip_version: "IPv4", status_code: 200, method: "GET", http_protocol: "HTTP/1.1" });
+  for (const name of ["dns_time_ms", "connect_time_ms", "ttfb_time_ms"]) assert.ok(page.metrics[name] >= 0, name);
+  const { method, url, headers } = requests.at(-1);
+  assert.deepEqual([method, url, headers.host, headers["x-test"], headers["x-key"]], ["GET", "/a%20b?c", `10.0.2.2:${PORTS.http}`, "1", "k"]);
+  assert.equal(headers.authorization, `Basic ${Buffer.from("alice:pw").toString("base64")}`);
+  assert.match(headers["user-agent"], /^solidping\.io\/\S+ \(esp32-agent\)$/);
+
+  assert.equal((await check("http", { url: `${HTTP}/404` })).status, DOWN);
+  assert.equal((await check("http", { url: `${HTTP}/404`, expectedStatus: 404 })).status, UP);
+  assert.equal((await check("http", { url: `${HTTP}/503`, expected_status_codes: ["2XX", "503"] })).status, UP);
+  assert.equal((await check("http", { url: `${HTTP}/200`, method: "HEAD", body_expect: "x" })).status, DOWN);
+
+  const post = await check("http", { url: `${HTTP}/`, method: "post", body: '{"é":1}', headers: { "Content-Type": "application/json" } });
+  assert.equal(post.status, UP);
+  assert.deepEqual([requests.at(-1).method, requests.at(-1).body], ["POST", '{"é":1}']);
+
+  const slow = await check("http", { url: `${HTTP}/slow`, timeout: "500ms" });
+  assert.deepEqual([slow.status, slow.output.error], [TIMEOUT, "request timed out"]);
+  assert.ok(slow.duration >= 500 && slow.duration < 1500);
+});
+
+test("the board looks into a web page", async () => {
+  const large = { url: `${HTTP}/large` };
+  const found = await check("http", { ...large, body_expect: "all systems go" });
+  assert.equal(found.status, UP, JSON.stringify(found.output));
+  assert.ok(found.metrics.download_time_ms >= 40);
+  const missing = await check("http", { ...large, bodyExpect: "all systems down" });
+  assert.deepEqual([missing.status, missing.output.error], [DOWN, 'Expected string "all systems down" not found in response body']);
+  const rejected = await check("http", { ...large, body_reject: "systems" });
+  assert.deepEqual([rejected.status, rejected.output.error], [DOWN, 'Rejected string "systems" found in response body']);
+  const cut = await check("http", { url: `${HTTP}/cut`, body_expect: "abcd" });
+  assert.equal(cut.status, DOWN);
+  assert.match(cut.output.error, /^failed to read response body: /);
+});
+
+test("the board follows a redirect, and keeps the secrets for the first site", async () => {
+  const secrets = { headers: { "X-Test": "1", Authorization: "Bearer a" }, secret_headers: { "X-Key": "k" } };
+  const to = (status, location) => ({ url: `${HTTP}/${status}/${encodeURIComponent(location)}`, ...secrets });
+  const sent = () => {
+    const { method, url, port, body, headers } = requests.at(-1);
+    return [method, url, port, body, headers["x-test"], headers.authorization, headers["x-key"]];
+  };
+  const same = await check("http", { ...to(302, "/ok"), method: "POST", body: "secret" });
+  assert.equal(same.status, UP, JSON.stringify(same.output));
+  assert.deepEqual(same.output.redirect_chain, [`${HTTP}/ok`]);
+  assert.ok(same.metrics.redirect_time_ms > 0);
+  assert.deepEqual(sent(), ["GET", "/ok", PORTS.http, "", "1", "Bearer a", "k"]);
+
+  await check("http", { ...to(307, "/ok"), method: "POST", body: "secret" });
+  assert.deepEqual(sent(), ["POST", "/ok", PORTS.http, "secret", "1", "Bearer a", "k"]);
+
+  const other = `http://10.0.2.2:${PORTS.other}/ok`;
+  assert.equal((await check("http", { ...to(302, other), basic_auth: "a:b" })).status, UP);
+  assert.deepEqual(sent(), ["GET", "/ok", PORTS.other, "", "1", undefined, undefined]);
+  const withheld = await check("http", { ...to(307, other), method: "POST", body: "secret" });
+  assert.deepEqual([withheld.status, withheld.output.status_code, withheld.output.redirect_body_withheld], [DOWN, 307, true]);
+  assert.equal(requests.at(-1).port, PORTS.http);
+
+  const refused = await check("http", { ...to(302, "http://acme.com/"), redirect_host_policy: "same-host" });
+  assert.deepEqual([refused.status, refused.output.error], [DOWN, "redirect to different host refused: 10.0.2.2 -> acme.com"]);
+  const stays = await check("http", { ...to(302, "/ok"), follow_redirects: false, expected_status: 302 });
+  assert.deepEqual([stays.status, stays.output.status_code], [UP, 302]);
+});
+
+test("the board trusts a certificate only when it should", async () => {
+  const url = `https://10.0.2.2:${PORTS.https}/`;
+  const unknown = await check("http", { url });
+  assert.deepEqual([unknown.status, unknown.output.error], [DOWN, "the certificate is not signed by a known authority"]);
+  const any = await check("http", { url, verify_ssl: false });
+  assert.equal(any.status, UP, JSON.stringify(any.output));
+  assert.equal(any.output.tls_verify_skipped, true);
+  assert.ok(any.metrics.tls_time_ms > 0);
+
+  const tcp = await check("tcp", { host: "10.0.2.2", port: PORTS.https, tls: true, tls_server_name: "acme.com" });
+  assert.equal(tcp.status, UP, JSON.stringify(tcp.output));
+  assert.equal(tcp.output.tls_version, "TLS 1.3");
+  assert.match(tcp.output.tls_cipher_suite, /^TLS_(AES|CHACHA20)_/);
+  const strict = await check("tcp", { url: `tcps://10.0.2.2:${PORTS.https}`, tls_verify: true });
+  assert.deepEqual([strict.status, strict.output.error], [DOWN, "TLS handshake failed: the certificate is not signed by a known authority"]);
+  const wrong = await check("tcp", { url: `tcps://10.0.2.2:${PORTS.https}`, tls_verify: true, tls_server_name: "acme.org" });
+  assert.deepEqual([wrong.status, wrong.output.error], [DOWN, "TLS handshake failed: the certificate is not for acme.org"]);
+  const plain = await check("tcp", { host: "10.0.2.2", port: PORTS.http, tls: true });
+  assert.equal(plain.status, DOWN);
+  assert.match(plain.output.error, /^TLS handshake failed: /);
+});
+
+test("the board looks for DNS records", async () => {
+  const nameserver = `10.0.2.2:${PORTS.dns}`;
+  const found = await check("dns", { host: "acme.com", nameserver, expected_ips: ["192.0.2.2"] });
+  assert.equal(found.status, UP, JSON.stringify(found.output));
+  assert.deepEqual(found.output, { host: "acme.com", record_type: "A", nameserver, resolved_ips: ["192.0.2.1", "192.0.2.2"] });
+  assert.equal(found.metrics.record_count, 2);
+
+  const other = await check("dns", { host: "acme.com", nameserver, expected_ips: ["192.0.2.3"] });
+  assert.deepEqual([other.status, other.output.error], [DOWN, "resolved values do not match expected values"]);
+  const none = await check("dns", { host: "acme.com", nameserver, record_type: "MX" });
+  assert.deepEqual([none.status, none.output.error], [DOWN, "the domain has no MX record"]);
+  const missing = await check("dns", { host: "acme.org", nameserver });
+  assert.deepEqual([missing.status, missing.output.error], [DOWN, "the domain does not exist"]);
+  const silent = await check("dns", { host: "acme.com", nameserver: `10.0.2.2:${PORTS.closed}`, timeout: "500ms" });
+  assert.deepEqual([silent.status, silent.output.error], [TIMEOUT, "no answer from the DNS server"]);
+
+  // Too long for one packet: asked again over TCP.
+  const long = await check("dns", { url: `dns://${nameserver}/long.acme.com?type=TXT`, expected_values: ["t".repeat(1800)] });
+  assert.equal(long.status, UP, JSON.stringify(long.output));
+  assert.equal(long.metrics.record_count, 1);
+});
+
+test("the board says what it cannot do, instead of a wrong result", async () => {
+  const refusals = [
+    ["http", { url: `${HTTP}/`, body_pattern: "a+" }, {}, "this device does not support the option body_pattern"],
+    ["ssh", { host: "10.0.2.2" }, {}, "this device does not run checks of the type ssh"],
+    ["http", { url: `${HTTP}/`, http_version: "2" }, {}, "this device does not support HTTP/2"],
+    ["tcp", { host: "10.0.2.2", port: 1, ip_version: "ipv6" }, {}, "this device does not support IPv6"],
+    ["http", { url: `${HTTP}/`, basic_auth: "a:${env:SECRET}" }, {}, "this device does not resolve ${env:...} and ${param:...}"],
+    ["http", { url: `${HTTP}/` }, { configSealed: "abc" }, "this device does not support checks with secrets"],
+    ["http", { url: `${HTTP}/` }, { tunnel: { type: "ssh" } }, "this device does not support tunnels"],
+  ];
+  for (const [type, config, more, error] of refusals) {
+    const result = await check(type, config, more);
+    assert.deepEqual([result.status, result.output.error], [ERROR, error]);
+  }
+});
+
+test("the board runs four checks at once, each at its time", async () => {
+  const at = new Date(Date.now() + 3000).toISOString();
+  const waits = addJob("tcp", { host: "10.0.2.2", port: PORTS.tcp }, { scheduledAt: at });
+  const slow = [1, 2, 3].map(() => addJob("tcp", { host: "10.0.2.2", port: PORTS.tcp, expect_data: "x", timeout: "2s" }));
+  const later = [1, 2, 3, 4, 5].map(() => addJob("icmp", { host: "10.0.2.2" }));
+  const start = Date.now();
+  sendMessage(solidping.sockets.at(-1), { type: "jobs-available" });
+  for (const uid of slow) assert.equal((await resultOf(uid)).status, TIMEOUT);
+  assert.ok(Date.now() - start < 3500, "together, not one after the other");
+  for (const uid of [waits, ...later]) assert.equal((await resultOf(uid)).status, UP);
+  assert.ok(Date.now() - start >= 2900);
+  const uids = solidping.results.map(result => result.jobUid);
+  assert.equal(new Set(uids).size, uids.length, "each result is sent once");
+});
+
+test("a result from before a lost connection is not sent on the next one", async () => {
+  const connections = solidping.sockets.length;
+  const lost = addJob("tcp", { host: "10.0.2.2", port: PORTS.tcp, expect_data: "x", timeout: "6s" });
+  sendMessage(solidping.sockets.at(-1), { type: "jobs-available" });
+  await until("the check is handed out", () => solidping.jobs.length === 0);
+  await new Promise(resolve => setTimeout(resolve, 500));
   solidping.sockets.at(-1).destroy();
-  await until("the board connects again", () => solidping.sockets.length === 3);
+  await until("the board connects again", () => solidping.sockets.length === connections + 1 && solidping.sockets.at(-1).claims);
+  assert.equal((await check("icmp", { host: "10.0.2.2" })).status, UP);
+  await new Promise(resolve => setTimeout(resolve, 7000));
+  assert.ok(!solidping.results.some(result => result.jobUid === lost));
+});
+
+test("a lost connection comes back, and a revoked board says so", async () => {
+  const connections = solidping.sockets.length;
+  solidping.sockets.at(-1).destroy();
+  await until("the board connects again", () => solidping.sockets.length === connections + 1);
 
   solidping.agent = "revoked";
   solidping.sockets.at(-1).destroy();

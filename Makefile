@@ -23,6 +23,9 @@ test:
 	mkdir -p build-host
 	cc -Wall -Werror -Imain -o build-host/lights test/lights_test.c main/lights.c && build-host/lights
 	cc -Wall -Werror -Imain -o build-host/backoff test/backoff_test.c main/backoff.c && build-host/backoff
+	cc -Wall -Werror -D_GNU_SOURCE -fsanitize=address,undefined -Imain -Icomponents/cjson -o build-host/checks \
+		test/checks_test.c main/config.c main/dns_message.c main/payload.c main/url.c components/cjson/cJSON.c -lm && \
+		build-host/checks
 	$(MAKE) build BOARD=qemu
 	test/run.sh
 

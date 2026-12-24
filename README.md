@@ -3,9 +3,8 @@
 Firmware that turns a small ESP32 board into a [SolidPing](https://github.com/solidping/solidping)
 monitoring agent, set up from a phone, without an app.
 
-Status: prototype. The board is set up, approved and connected to SolidPing, where it shows online. It
-does not run checks yet. It needs a SolidPing server with
-[device codes](https://github.com/solidping/solidping/pull/1778).
+Status: prototype. The board runs ping, TCP, HTTP and DNS checks from its own network. It needs a SolidPing
+server with [device codes](https://github.com/solidping/solidping/pull/1778).
 
 ## Boards
 
@@ -59,17 +58,36 @@ Settings are saved only when both the network and the server answer. The USB con
 | 2 flashes | The Wi-Fi is connected, for the first time or again |
 | 3 flashes, then off | Connected to SolidPing |
 
-| Colour LED (dim) | |
+| Colour LED (dim, unless said otherwise) | |
 |---|---|
 | Red | No Wi-Fi, or the setup is under way |
 | Yellow | On the Wi-Fi, not connected to SolidPing: not approved yet, or the server does not answer |
 | Green | Connected to SolidPing |
+| Bright white | A check runs |
+| Bright green or red, for a moment | It ended: up, or anything else |
 
 | Button | |
 |---|---|
 | Press | Ask SolidPing again now, instead of waiting for the next try |
 | Hold 5 s (blue LED steady), release | Open the hotspot again. The settings and the device code are kept. It closes after 10 idle minutes. |
 | Hold 15 s (blue LED flickers), release | Erase everything, device code included |
+
+## Checks
+
+Choose the board's private location as the region of a check. The results look like those of any other agent.
+
+| Type | Works | Does not |
+|---|---|---|
+| `icmp` | count, interval, packet size up to 1472 bytes, TTL, limits on loss and round-trip time | |
+| `tcp` | send and expect data (text, escaped or hex), TLS | |
+| `http` | HTTP/1.1 and HTTPS, method, headers, body, basic authentication, expected status codes, redirects, text that the page must or must not hold (first 10 MB) | body patterns, JSON path assertions, HTTP/2 and HTTP/3 |
+| `dns` | A, AAAA, CNAME, MX, NS, TXT and CAA records, expected values, a chosen server | other records |
+
+- The board runs 4 checks at once, 2 of them over HTTP or TLS. The others wait for their turn.
+- IPv4 only. No tunnels, and no secrets that are encrypted for an agent.
+- A check that asks for something else ends in error and names it ("this device does not support the option
+  body_pattern"), so that it is never up or down for a wrong reason.
+- With `verify_ssl`, a certificate must be signed by an authority of Mozilla's list, as of the firmware's build.
 
 ## Updates
 
@@ -107,4 +125,5 @@ QEMU has no radio: `main/wifi_fake.c` replaces `main/wifi.c` there. A change to 
 a try on a real board, with an iPhone and an Android phone. The tests play the SolidPing server, over HTTP.
 
 `components/monocypher/` is a copy of [Monocypher](https://monocypher.org) 4.0.2, for Ed25519: SolidPing
-agents sign with it, and mbedTLS does not have it.
+agents sign with it, and mbedTLS does not have it. `components/cjson/` is a copy of
+[cJSON](https://github.com/DaveGamble/cJSON) 1.7.19: ESP-IDF 6 no longer includes it.

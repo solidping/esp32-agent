@@ -13,3 +13,5 @@ CONFIG_WS_DYNAMIC_BUFFER=y
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # The public half of the UPDATE_KEY secret, whose private half is with the maintainer. Boards accept no other key.
 CONFIG_AGENT_UPDATE_KEY="4XWGo4cJMekqrf31lwpwxPEqR+v5yUKqFbyjM982Vs4="
+# Some sites that a check looks at accept nothing older.
+CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y

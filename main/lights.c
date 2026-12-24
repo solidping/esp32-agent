@@ -4,6 +4,8 @@
 #define FAST_MS 150
 #define FLASH_MS 200
 #define PAUSE_MS 800 // dark, before and after the flashes: they must not mix with the blinking
+#define CHECKING_MS 100
+#define RESULT_MS 300
 
 bool lights_blue(uint32_t now_ms, link_t link)
 {
@@ -39,4 +41,31 @@ bool lights_blue(uint32_t now_ms, link_t link)
     default:
         return now_ms / SLOW_MS % 2;
     }
+}
+
+check_light_t lights_check(uint32_t now_ms, uint32_t started, uint32_t ended, uint32_t failed)
+{
+    static check_light_t shown;
+    static uint32_t until;
+    static uint32_t seen_started;
+    static uint32_t seen_ended;
+    static uint32_t seen_failed;
+
+    if (shown != LIGHT_NONE && now_ms < until) {
+        return shown;
+    }
+    if (started != seen_started) {
+        seen_started = started;
+        shown = LIGHT_CHECKING;
+        until = now_ms + CHECKING_MS;
+    } else if (ended != seen_ended) {
+        shown = failed != seen_failed ? LIGHT_BAD : LIGHT_GOOD;
+        seen_ended = ended;
+        seen_failed = failed;
+        until = now_ms + RESULT_MS;
+    } else {
+        shown = started != ended ? LIGHT_CHECKING : LIGHT_NONE;
+        until = now_ms;
+    }
+    return shown;
 }

@@ -11,6 +11,8 @@ Firmware (C, ESP-IDF) of the SolidPing agent for ESP32 boards. What it does and 
 - `main/wifi.c` is the only file that touches the radio, so that the rest runs in QEMU.
 - Never log a Wi-Fi password or the private key.
 - Never break `main/update.c`, the partition table or the signature format: a board that cannot update needs USB.
+- A check has the options, statuses and output names of the server's own (`server/internal/checkers/` in
+  `../solidping`). What the board cannot do ends in error, never up or down: a new option goes in the list of `main/check.c`.
 - Settings are saved only after the network and the server answered.
 - The setup page (`main/index.html`) is one file without any external resource: the phone is offline.
   Text from the network goes through `textContent`, never `innerHTML`.
