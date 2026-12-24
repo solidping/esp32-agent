@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/solidping/esp32-agent/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+The board now runs checks. A board that updates automatically installs this version within a day.
+
+### Features
+
+* run ping, TCP, HTTP and DNS checks from the board's own network, up to 4 at once. Choose the board's private location as the region of a check: the results look like those of any other agent ([#5](https://github.com/solidping/esp32-agent/issues/5)) ([471f384](https://github.com/solidping/esp32-agent/commit/471f3843b85c00dc2b27d15b45b997b4cdd7746a))
+* verify the certificate of HTTPS and TLS checks, with `verify_ssl`: its authority, its name and its dates, with TLS 1.2 or 1.3 ([#5](https://github.com/solidping/esp32-agent/issues/5)) ([471f384](https://github.com/solidping/esp32-agent/commit/471f3843b85c00dc2b27d15b45b997b4cdd7746a))
+* end a check in error, naming the option, when it asks for something the board does not support (HTTP/2, IPv6, tunnels, body patterns), so that it is never up or down for a wrong reason ([#5](https://github.com/solidping/esp32-agent/issues/5)) ([471f384](https://github.com/solidping/esp32-agent/commit/471f3843b85c00dc2b27d15b45b997b4cdd7746a))
+* show the checks on the colour LED: bright white while one runs, then bright green or red for a moment ([#5](https://github.com/solidping/esp32-agent/issues/5)) ([471f384](https://github.com/solidping/esp32-agent/commit/471f3843b85c00dc2b27d15b45b997b4cdd7746a))
+
 ## 0.1.0 (2026-12-23)
 
 
