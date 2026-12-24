@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/solidping/esp32-agent/compare/v0.2.0...v0.3.0) (2026-12-24)
+
+
+### Features
+
+* flash blue, cyan and white while an update is installed ([#7](https://github.com/solidping/esp32-agent/issues/7)) ([923b7be](https://github.com/solidping/esp32-agent/commit/923b7be97a6b7a2dc187e91470288ad278699703))
+
 ## [0.2.0](https://github.com/solidping/esp32-agent/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
