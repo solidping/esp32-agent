@@ -18,3 +18,7 @@ CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
 # A TLS handshake is mostly computation, and some servers give up after 5 s.
 CONFIG_MBEDTLS_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y
+# On a network that loses packets, send them again as soon as a computer does. Otherwise a check that a
+# computer passes runs out of time.
+CONFIG_LWIP_TCP_RTO_TIME=1000
+CONFIG_LWIP_TCP_TMR_INTERVAL=100

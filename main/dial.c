@@ -69,25 +69,43 @@ bool dial_resolve(dial_t *dial, const char *host)
     return dial->dns_ms >= 0 || failed(dial, DIAL_UNRESOLVED, "no IPv4 address found for %s", host);
 }
 
+// Opens the socket and connects it. Returns 0, an error of errno, or ETIMEDOUT at the deadline.
+static int connect_once(dial_t *dial, const struct sockaddr_in *address)
+{
+    dial->socket = socket(AF_INET, SOCK_STREAM, 0);
+    if (dial->socket < 0) {
+        return errno;
+    }
+    fcntl(dial->socket, F_SETFL, O_NONBLOCK);
+    if (connect(dial->socket, (const struct sockaddr *)address, sizeof(*address)) == 0) {
+        return 0;
+    }
+    int error = errno;
+    if (error == EINPROGRESS) {
+        if (!dial_wait(dial->socket, true, dial->deadline_us)) {
+            return ETIMEDOUT;
+        }
+        socklen_t size = sizeof(error);
+        getsockopt(dial->socket, SOL_SOCKET, SO_ERROR, &error, &size);
+    }
+    return error;
+}
+
 bool dial_connect(dial_t *dial, int port)
 {
     int64_t start = esp_timer_get_time();
     struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr = dial->ip};
-    dial->socket = socket(AF_INET, SOCK_STREAM, 0);
-    if (dial->socket < 0) {
-        return failed(dial, DIAL_BROKEN, "no socket: %s", strerror(errno));
+    int error;
+    // lwIP gives up after 12 packets without an answer, which can be before the deadline.
+    while ((error = connect_once(dial, &address)) == ECONNABORTED && esp_timer_get_time() < dial->deadline_us) {
+        close(dial->socket);
+        dial->socket = -1;
     }
-    fcntl(dial->socket, F_SETFL, O_NONBLOCK);
-    int error = 0;
-    if (connect(dial->socket, (struct sockaddr *)&address, sizeof(address)) != 0) {
-        error = errno;
-        if (error == EINPROGRESS) {
-            if (!dial_wait(dial->socket, true, dial->deadline_us)) {
-                return timed_out(dial);
-            }
-            socklen_t size = sizeof(error);
-            getsockopt(dial->socket, SOL_SOCKET, SO_ERROR, &error, &size);
-        }
+    if (error == ETIMEDOUT || error == ECONNABORTED) {
+        return timed_out(dial);
+    }
+    if (dial->socket < 0) {
+        return failed(dial, DIAL_BROKEN, "no socket: %s", strerror(error));
     }
     if (error != 0) {
         // How lwIP calls a port that nobody listens on.
