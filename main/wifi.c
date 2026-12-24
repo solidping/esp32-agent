@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "wifi.h"
 
 #include <string.h>
@@ -34,6 +35,62 @@ static void reconnect(void *arg)
     }
 }
 
+// TEMPORARY: prints the TCP packets of port 443.
+#include "esp_netif_net_stack.h"
+#include "esp_timer.h"
+#include "lwip/netif.h"
+#include "lwip/pbuf.h"
+static netif_linkoutput_fn s_out;
+static netif_input_fn s_in;
+static void trace(struct pbuf *p, bool out)
+{
+    uint8_t h[74];
+    int n = pbuf_copy_partial(p, h, sizeof(h), 0);
+    if (n < 54 || h[12] != 8 || h[13] != 0 || h[23] != 6) {
+        return;
+    }
+    const uint8_t *t = h + 34;
+    int sport = t[0] << 8 | t[1], dport = t[2] << 8 | t[3];
+    if ((out ? dport : sport) != 443) {
+        return;
+    }
+    const uint8_t *ip = h + (out ? 30 : 26);
+    uint32_t seq = (uint32_t)t[4] << 24 | t[5] << 16 | t[6] << 8 | t[7];
+    uint32_t ack = (uint32_t)t[8] << 24 | t[9] << 16 | t[10] << 8 | t[11];
+    int len = (h[16] << 8 | h[17]) - 20 - (t[12] >> 4) * 4;
+    printf("PKT %d %c %d %d.%d.%d.%d %s%s%s%s seq %lu ack %lu win %d len %d\n", (int)(esp_timer_get_time() / 1000),
+           out ? '>' : '<', out ? sport : dport, ip[0], ip[1], ip[2], ip[3], t[13] & 2 ? "S" : "", t[13] & 1 ? "F" : "",
+           t[13] & 4 ? "R" : "", t[13] & 16 ? "." : "", (unsigned long)seq, (unsigned long)ack, t[14] << 8 | t[15], len);
+}
+static err_t trace_out(struct netif *n, struct pbuf *p)
+{
+    trace(p, true);
+    err_t e = s_out(n, p);
+    if (e != ERR_OK) {
+        printf("PKT-ERROR %d %d\n", (int)(esp_timer_get_time() / 1000), e);
+    }
+    return e;
+}
+static err_t trace_in(struct pbuf *p, struct netif *n)
+{
+    trace(p, false);
+    err_t e = s_in(p, n);
+    if (e != ERR_OK) {
+        printf("PKT-IN-ERROR %d %d\n", (int)(esp_timer_get_time() / 1000), e);
+    }
+    return e;
+}
+static void trace_start(esp_netif_t *netif)
+{
+    struct netif *n = esp_netif_get_netif_impl(netif);
+    if (n->linkoutput != trace_out) {
+        s_out = n->linkoutput;
+        s_in = n->input;
+        n->linkoutput = trace_out;
+        n->input = trace_in;
+    }
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
@@ -48,6 +105,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             esp_timer_start_once(s_reconnect_timer, RECONNECT_DELAY_US);
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        trace_start(((ip_event_got_ip_t *)data)->esp_netif);
         ESP_LOGI(TAG, "online, address " IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
         xEventGroupSetBits(s_events, ONLINE);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
