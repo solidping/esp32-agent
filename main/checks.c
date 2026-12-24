@@ -9,6 +9,7 @@
 
 #include "check.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -129,7 +130,9 @@ static void run_job(slot_t *slot)
     if (tls) {
         xSemaphoreGive(s_tls);
     }
-    ESP_LOGI(TAG, "%s: status %d in %d ms", type, result->status, (int)result->duration_ms);
+    ESP_LOGI(TAG, "%s: status %d in %d ms, %u bytes of memory free (%u at least since the start)", type,
+             result->status, (int)result->duration_ms, (unsigned)esp_get_free_heap_size(),
+             (unsigned)esp_get_minimum_free_heap_size());
     if (result->status != CHECK_UP) {
         s_failed++;
     }
