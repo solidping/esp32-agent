@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/solidping/esp32-agent/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+### Features
+
+* run ping, TCP, HTTP and DNS checks ([#5](https://github.com/solidping/esp32-agent/issues/5)) ([471f384](https://github.com/solidping/esp32-agent/commit/471f3843b85c00dc2b27d15b45b997b4cdd7746a))
+
 ## 0.1.0 (2026-12-23)
 
 
