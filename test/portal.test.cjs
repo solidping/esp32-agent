@@ -592,7 +592,8 @@ test("a lost connection comes back, and a revoked board says so", async () => {
 
   solidping.agent = "revoked";
   solidping.sockets.at(-1).destroy();
-  await until("the board learns it was revoked", () => consoleLog().includes("this agent was revoked in SolidPing"));
+  // It waits twice as long after each short connection: 8 s, then 16 s, when the tests before went fast.
+  await until("the board learns it was revoked", () => consoleLog().includes("this agent was revoked in SolidPing"), 45);
 });
 
 test("the device code is the one the server computes", () => {
