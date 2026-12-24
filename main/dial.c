@@ -164,6 +164,11 @@ static bool check_dates(dial_t *dial)
     return true;
 }
 
+// P-256 first: the chip computes it, while X25519, the first choice of mbedTLS, is computed by software.
+static const uint16_t s_groups[] = {MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1, MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
+                                    MBEDTLS_SSL_IANA_TLS_GROUP_SECP384R1, MBEDTLS_SSL_IANA_TLS_GROUP_SECP521R1,
+                                    MBEDTLS_SSL_IANA_TLS_GROUP_NONE};
+
 bool dial_start_tls(dial_t *dial, const char *server_name, bool verify)
 {
     int64_t start = esp_timer_get_time();
@@ -173,6 +178,7 @@ bool dial_start_tls(dial_t *dial, const char *server_name, bool verify)
     mbedtls_ssl_init(&dial->tls_context);
     int result = mbedtls_ssl_config_defaults(&dial->tls_config, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
                                              MBEDTLS_SSL_PRESET_DEFAULT);
+    mbedtls_ssl_conf_groups(&dial->tls_config, s_groups);
     if (verify) {
         mbedtls_ssl_conf_authmode(&dial->tls_config, MBEDTLS_SSL_VERIFY_REQUIRED);
         esp_crt_bundle_attach(&dial->tls_config);
