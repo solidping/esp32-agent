@@ -44,5 +44,21 @@ int main(void)
 
     // A loss too short to be shown is not.
     assert(count(LINK_SERVER, 1000) == 0);
+
+    // A quick check: white, then green for a moment.
+    uint32_t now = s_now;
+    assert(lights_check(now, 0, 0, 0) == LIGHT_NONE);
+    assert(lights_check(now + 50, 1, 1, 0) == LIGHT_CHECKING);
+    assert(lights_check(now + 100, 1, 1, 0) == LIGHT_CHECKING);
+    assert(lights_check(now + 150, 1, 1, 0) == LIGHT_GOOD);
+    assert(lights_check(now + 400, 1, 1, 0) == LIGHT_GOOD);
+    assert(lights_check(now + 450, 1, 1, 0) == LIGHT_NONE);
+    // A long one that ends badly, while another runs.
+    assert(lights_check(now + 500, 3, 1, 0) == LIGHT_CHECKING);
+    assert(lights_check(now + 9000, 3, 1, 0) == LIGHT_CHECKING);
+    assert(lights_check(now + 9050, 3, 2, 1) == LIGHT_BAD);
+    assert(lights_check(now + 9350, 3, 2, 1) == LIGHT_CHECKING);
+    assert(lights_check(now + 9400, 3, 3, 1) == LIGHT_GOOD);
+    assert(lights_check(now + 9700, 3, 3, 1) == LIGHT_NONE);
     puts("lights: ok");
 }

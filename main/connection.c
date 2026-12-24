@@ -1,9 +1,12 @@
 #include "connection.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "backoff.h"
+#include "check.h"
+#include "checks.h"
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
@@ -18,23 +21,21 @@
 #include "http.h"
 #include "http_parser.h"
 #include "identity.h"
+#include "session.h"
 #include "settings.h"
 #include "setup.h"
 #include "wifi.h"
 
 #define ENROLL_PATH "/api/v1/agent/enroll-device"
-// What this agent is, sent when it enrolls and first on every connection. The server hands it nothing
-// else: a kind of check the firmware learns to run is added to checkTypes. %s is the version.
+// What this agent is, sent when it enrolls and first on every connection. The server only hands it the
+// checks of these types. %s is the version.
 #define DESCRIPTION "\"device\":\"" CONFIG_AGENT_BOARD_NAME "\",\"software\":\"esp32-agent\",\"version\":\"%s\"," \
-                    "\"checkTypes\":[],\"capabilities\":[\"ipv4\"]"
+                    "\"checkTypes\":" CHECK_TYPES ",\"capabilities\":[\"ipv4\",\"icmp\"]"
 #define SOCKET_PATH "/api/v1/agent/ws"
 
 #define TIMEOUT_MS 10000
-#define POLL_MS 1000
 #define RETRY_MIN_MS 2000
 #define RETRY_MAX_MS (5 * 60 * 1000)
-// The server sends a ping every 25 s.
-#define SILENCE_US (80LL * 1000 * 1000)
 
 // A connection that lasted this long was fine: the next one is tried soon.
 #define STABLE_US (60LL * 1000 * 1000)
@@ -180,29 +181,13 @@ static bool parse_address(const char *server_url, address_t *out)
 
 static bool describe(esp_transport_handle_t socket)
 {
-    char message[256];
-    int length = snprintf(message, sizeof(message), "{\"type\":\"describe\",\"autoUpgrade\":false," DESCRIPTION "}",
-                          esp_app_get_description()->version);
+    char message[320];
+    int length = snprintf(message, sizeof(message),
+                          "{\"type\":\"describe\",\"autoUpgrade\":false,"
+                          "\"pool\":{\"size\":%d,\"fastLaneReserved\":0}," DESCRIPTION "}",
+                          CHECKS_AT_ONCE, esp_app_get_description()->version);
     return esp_transport_ws_send_raw(socket, WS_TRANSPORT_OPCODES_TEXT | WS_TRANSPORT_OPCODES_FIN, message, length,
                                      TIMEOUT_MS) == length;
-}
-
-// Reads what the server sends until the connection ends. Pings are answered by the transport.
-static void serve(esp_transport_handle_t socket)
-{
-    static char buffer[1024];
-    int64_t last_heard = esp_timer_get_time();
-    while (may_run() && esp_timer_get_time() - last_heard < SILENCE_US) {
-        int ready = esp_transport_poll_read(socket, POLL_MS);
-        if (ready == 0) {
-            continue;
-        }
-        // The board runs no check yet: messages are read and dropped.
-        if (ready < 0 || esp_transport_read(socket, buffer, sizeof(buffer), TIMEOUT_MS) < 0) {
-            return;
-        }
-        last_heard = esp_timer_get_time();
-    }
 }
 
 // Connects and stays connected. True when the connection was accepted.
@@ -215,10 +200,11 @@ static bool run_socket(const char *server_url)
     signature_t signature;
     identity_sign("GET", SOCKET_PATH, "", &signature);
     char headers[512];
+    // With a new boot ID, the server gives the checks of the previous connection again: they were dropped.
     snprintf(headers, sizeof(headers),
              "X-Sp-Agent-Uid: %s\r\nX-Sp-Timestamp: %s\r\nX-Sp-Nonce: %s\r\nX-Sp-Signature: %s\r\n"
-             "X-Sp-Signature-Version: 2\r\n",
-             s_agent_uid, signature.timestamp, signature.nonce, signature.signature);
+             "X-Sp-Signature-Version: 2\r\nX-Sp-Agent-Boot-Id: %08" PRIx32 "%08" PRIx32 "\r\n",
+             s_agent_uid, signature.timestamp, signature.nonce, signature.signature, esp_random(), esp_random());
 
     esp_transport_handle_t network = address.tls ? esp_transport_ssl_init() : esp_transport_tcp_init();
     if (network == NULL) {
@@ -239,7 +225,7 @@ static bool run_socket(const char *server_url)
         // No need to read in its hello that the server knows this message: it accepted the enrollment.
         if (accepted && describe(socket)) {
             set_state(CONNECTION_ONLINE, "connected to SolidPing");
-            serve(socket);
+            session_run(socket, may_run);
             set_state(CONNECTION_OFFLINE, "disconnected");
         } else if (!accepted) {
             ESP_LOGW(TAG, "connection failed, HTTP status %d", esp_transport_ws_get_upgrade_request_status(socket));
@@ -304,6 +290,7 @@ static void run(void *arg)
 
 void connection_init(void)
 {
+    checks_init();
     // TLS runs on this task.
     xTaskCreate(run, "connection", 8192, NULL, 4, NULL);
 }

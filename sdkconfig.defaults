@@ -13,3 +13,12 @@ CONFIG_WS_DYNAMIC_BUFFER=y
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # The public half of the UPDATE_KEY secret, whose private half is with the maintainer. Boards accept no other key.
 CONFIG_AGENT_UPDATE_KEY="4XWGo4cJMekqrf31lwpwxPEqR+v5yUKqFbyjM982Vs4="
+# Some sites that a check looks at accept nothing older.
+CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
+# A TLS handshake is mostly computation, and some servers give up after 5 s.
+CONFIG_MBEDTLS_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y
+# On a network that loses packets, send them again as soon as a computer does. Otherwise a check that a
+# computer passes runs out of time.
+CONFIG_LWIP_TCP_RTO_TIME=1000
+CONFIG_LWIP_TCP_TMR_INTERVAL=100

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "checks.h"
 #include "connection.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -22,6 +23,7 @@
 #define HOLD_ERASE_MS 15000
 #define BANNER_MS 15000
 #define RGB_LOW 6 // of 255: a light in a dark room, not a lamp
+#define RGB_HIGH 80
 
 static const char *TAG = "agent";
 
@@ -91,8 +93,22 @@ static bool blue_led(uint32_t now_ms, uint32_t held_ms, link_t link)
     return lights_blue(now_ms, link);
 }
 
-static void rgb_led(link_t link)
+static void rgb_led(uint32_t now_ms, link_t link)
 {
+    checks_count_t checks = checks_count();
+    switch (lights_check(now_ms, checks.started, checks.ended, checks.failed)) {
+    case LIGHT_CHECKING:
+        board_rgb(RGB_HIGH, RGB_HIGH, RGB_HIGH);
+        return;
+    case LIGHT_GOOD:
+        board_rgb(0, RGB_HIGH, 0);
+        return;
+    case LIGHT_BAD:
+        board_rgb(RGB_HIGH, 0, 0);
+        return;
+    case LIGHT_NONE:
+        break;
+    }
     switch (link) {
     case LINK_SERVER:
         board_rgb(0, RGB_LOW, 0);
@@ -144,7 +160,7 @@ void app_main(void)
         held = pressed ? held + TICK_MS : 0;
         link_t link = current_link();
         board_led(blue_led(now, held, link));
-        rgb_led(link);
+        rgb_led(now, link);
         setup_tick();
         handle_console();
         if (setup_is_open() && (last_banner == 0 || now - last_banner >= BANNER_MS)) {
