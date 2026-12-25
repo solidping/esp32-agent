@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/solidping/esp32-agent/compare/v0.2.0...v0.3.0) (2026-12-24)
+
+
+The board now shows when it installs an update. The version already on the board does the installing, so the new lights appear from the update after this one.
+
+### Features
+
+* show an update on the LEDs, from the start of the download until the restart: the colour LED goes blue, cyan, white, half a second each, and the blue LED blinks. Checks do not show on the colour LED during that time ([#7](https://github.com/solidping/esp32-agent/issues/7)) ([923b7be](https://github.com/solidping/esp32-agent/commit/923b7be97a6b7a2dc187e91470288ad278699703))
+
 ## [0.2.0](https://github.com/solidping/esp32-agent/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
