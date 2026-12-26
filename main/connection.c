@@ -21,6 +21,7 @@
 #include "http.h"
 #include "http_parser.h"
 #include "identity.h"
+#include "name.h"
 #include "session.h"
 #include "settings.h"
 #include "setup.h"
@@ -109,7 +110,7 @@ static int enroll(settings_t *settings)
     char body[384 + TOKEN_MAX];
     snprintf(body, sizeof(body),
              "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\",\"enrollmentToken\":\"%s\"," DESCRIPTION "}",
-             identity_public_key(), setup_hotspot_name(), settings->enrollment_token,
+             identity_public_key(), name_hotspot(), settings->enrollment_token,
              esp_app_get_description()->version);
 
     if (!http_post_signed(server_url, ENROLL_PATH, body, &answer)) {

@@ -5,7 +5,7 @@ menu "SolidPing agent"
         default "ESP32"
 
     config AGENT_BOARD_ID
-        string "Board id: the name of boards/<id>.defaults, and of its updates"
+        string "Board id: the name of boards/<id>.defaults, of its updates, and part of its name on the network"
         default "esp32"
 
     config AGENT_BUTTON_GPIO

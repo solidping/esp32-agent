@@ -246,6 +246,14 @@ test("a phone's probe is sent to the setup page", async () => {
   }
 });
 
+test("the board gives its own name to the router", async () => {
+  const { name } = await status();
+  assert.match(name, /^solidping-agent-qemu-[0-9a-f]{4}$/);
+  // Host name, option 12 of DHCP: the number, the length, the text.
+  const option = Buffer.concat([Buffer.from([12, name.length]), Buffer.from(name)]);
+  assert.ok(fs.readFileSync("build-qemu/network.pcap").includes(option));
+});
+
 test("a request that does not come from the page is refused", async () => {
   for (const path of ["/api/setup", "/api/networks/scan", "/api/finish"]) {
     assert.equal((await fetch(BOARD + path, { method: "POST" })).status, 403);
