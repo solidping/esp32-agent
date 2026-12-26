@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "identity.h"
 #include "lwip/sockets.h"
+#include "name.h"
 #include "setup.h"
 #include "wifi.h"
 
@@ -157,6 +158,7 @@ static esp_err_t get_status(httpd_req_t *req)
     send_field(req, ",\"savedSsid\":", settings.ssid);
     send_field(req, ",\"deviceCode\":", identity_device_code());
     send_field(req, ",\"board\":", CONFIG_AGENT_BOARD_NAME);
+    send_field(req, ",\"name\":", name_network());
     send_field(req, ",\"version\":", esp_app_get_description()->version);
     send_field(req, ",\"connection\":", CONNECTIONS[connection_state()]);
     token_answer_t answer = connection_token_answer();

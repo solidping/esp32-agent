@@ -12,7 +12,7 @@ server with [device codes](https://github.com/solidping/solidping/pull/1778).
 |---|---|---|---|---|
 | [M5Stack NanoC6](https://docs.m5stack.com/en/core/M5NanoC6) | `m5nanoc6` | front button | blue LED | RGB LED |
 
-To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (-1 for what the board does not have). It needs 4 MB of flash.
+To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (-1 for what the board does not have). The name has 11 characters at most. It needs 4 MB of flash.
 
 ## Flash
 
@@ -46,6 +46,10 @@ Until then the board asks every 5 seconds for 10 minutes, then twice as long aft
 Press its button to ask at once.
 
 The device code never changes. To see it again, hold the button for 5 seconds and join the hotspot.
+
+On the Wi-Fi network the board is called `solidping-agent-<board>-xxxx`, for example `solidping-agent-m5nanoc6-a71c`:
+look for it in the list of your router. `xxxx` is the end of its hotspot's name and of its MAC address. A router that already
+knows the board may keep the old name until the board joins again, or until you rename it there.
 
 Settings are saved only when both the network and the server answer. The USB console shows the hotspot's name and the logs:
 `uvx --from pyserial pyserial-miniterm /dev/cu.usbmodem* 115200` on a Mac.

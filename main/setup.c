@@ -1,15 +1,14 @@
 #include "setup.h"
 
-#include <stdio.h>
 #include <string.h>
 
 #include "dns.h"
 #include "esp_log.h"
-#include "esp_mac.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "name.h"
 #include "portal.h"
 #include "server_check.h"
 #include "wifi.h"
@@ -20,7 +19,6 @@
 
 static const char *TAG = "setup";
 
-static char s_hotspot_name[24];
 static bool s_open;
 static QueueHandle_t s_requests;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; // guards the values below
@@ -93,17 +91,9 @@ static void worker(void *arg)
 
 void setup_init(void)
 {
-    uint8_t mac[6];
-    ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_EFUSE_FACTORY));
-    snprintf(s_hotspot_name, sizeof(s_hotspot_name), "SolidPing-%02X%02X", mac[4], mac[5]);
     s_requests = xQueueCreate(1, sizeof(settings_t));
     // TLS runs on this task.
     xTaskCreate(worker, "setup", 8192, NULL, 5, NULL);
-}
-
-const char *setup_hotspot_name(void)
-{
-    return s_hotspot_name;
 }
 
 void setup_open(void)
@@ -118,7 +108,7 @@ void setup_open(void)
     taskEXIT_CRITICAL(&s_lock);
     setup_touch();
     portal_scan(); // before the hotspot opens: a scan leaves its channel
-    wifi_hotspot_start(s_hotspot_name);
+    wifi_hotspot_start(name_hotspot());
     dns_start();
     portal_start();
 }
