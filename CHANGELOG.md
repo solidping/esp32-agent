@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/solidping/esp32-agent/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* give the board a recognizable name on the network ([#10](https://github.com/solidping/esp32-agent/issues/10)) ([1de1d23](https://github.com/solidping/esp32-agent/commit/1de1d23d557f9639ec6493d0c3cf61f8686b016e))
+
 ## [0.3.0](https://github.com/solidping/esp32-agent/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
