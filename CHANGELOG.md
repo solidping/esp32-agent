@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/solidping/esp32-agent/compare/v0.4.0...v0.5.0) (2026-12-26)
+
+
+### Features
+
+* report the uptime and the reason of the last start ([#9](https://github.com/solidping/esp32-agent/issues/9)) ([ace0969](https://github.com/solidping/esp32-agent/commit/ace096972315e3aed24e3ac3198b5e49b0a3eb59))
+
 ## [0.4.0](https://github.com/solidping/esp32-agent/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 
