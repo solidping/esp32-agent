@@ -3,9 +3,11 @@
 ## [0.4.0](https://github.com/solidping/esp32-agent/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 
+The board is now easy to find in the list of your router, which showed every board as `espressif`.
+
 ### Features
 
-* give the board a recognizable name on the network ([#10](https://github.com/solidping/esp32-agent/issues/10)) ([1de1d23](https://github.com/solidping/esp32-agent/commit/1de1d23d557f9639ec6493d0c3cf61f8686b016e))
+* give the board its own name on the network, for example `solidping-agent-m5nanoc6-a71c`: the last 4 characters are the end of its hotspot's name and of its MAC address. The setup page and the USB console show it. A router that already knows the board may keep the old name until the board joins again ([#10](https://github.com/solidping/esp32-agent/issues/10)) ([1de1d23](https://github.com/solidping/esp32-agent/commit/1de1d23d557f9639ec6493d0c3cf61f8686b016e))
 
 ## [0.3.0](https://github.com/solidping/esp32-agent/compare/v0.2.0...v0.3.0) (2026-12-24)
 
