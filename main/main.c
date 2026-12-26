@@ -15,6 +15,7 @@
 #include "lights.h"
 #include "settings.h"
 #include "setup.h"
+#include "start.h"
 #include "update.h"
 #include "wifi.h"
 
@@ -145,6 +146,7 @@ static link_t current_link(void)
 
 void app_main(void)
 {
+    start_init();
     board_init();
     settings_init();
     ESP_ERROR_CHECK(esp_netif_init());

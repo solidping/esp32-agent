@@ -377,7 +377,9 @@ test("with a setup code, the board is connected before the hotspot closes", asyn
   assert.match(solidping.description.version, /^\d+\.\d+\.\d+/);
   assert.deepEqual({ ...solidping.description, version: "" },
     { device: "QEMU", software: "esp32-agent", version: "", checkTypes: ["dns", "http", "icmp", "tcp"], capabilities: ["ipv4", "icmp"] });
-  for (const message of solidping.firstMessages) {
+  for (const { uptimeSeconds, startReason, ...message } of solidping.firstMessages) {
+    assert.ok(Number.isInteger(uptimeSeconds) && uptimeSeconds >= 0, `uptime ${uptimeSeconds}`);
+    assert.equal(startReason, "power-on");
     assert.deepEqual(message, { type: "describe", autoUpgrade: false, pool: { size: 4, fastLaneReserved: 0 }, ...solidping.description }, "first, and on every connection");
   }
 });
@@ -587,8 +589,14 @@ test("a result from before a lost connection is not sent on the next one", async
 
 test("a lost connection comes back, and a revoked board says so", async () => {
   const connections = solidping.sockets.length;
+  const before = solidping.firstMessages.at(-1);
+  const described = solidping.firstMessages.length;
   solidping.sockets.at(-1).destroy();
   await until("the board connects again", () => solidping.sockets.length === connections + 1);
+  await until("the board describes itself again", () => solidping.firstMessages.length > described);
+  const after = solidping.firstMessages.at(-1);
+  assert.ok(after.uptimeSeconds > before.uptimeSeconds, "a new connection is not a new start");
+  assert.equal(after.startReason, before.startReason);
 
   solidping.agent = "revoked";
   solidping.sockets.at(-1).destroy();
@@ -626,6 +634,7 @@ test("an update is installed, and kept because it works", async () => {
   solidping.agent = "approved";
   await consoleSays("version 0.9.1 works, it is kept", () => typeOnConsole("update"));
   await until("the server learns the new version", () => solidping.description.version === "0.9.1");
+  await until("the server learns why the board started", () => solidping.firstMessages.at(-1).startReason === "update");
   await consoleSays("version 0.9.1 is up to date", () => typeOnConsole("update"));
 });
 
