@@ -9,6 +9,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "name.h"
 
 #define JOIN_ATTEMPTS 2
 #define JOIN_TIMEOUT_MS 20000
@@ -61,7 +62,8 @@ void wifi_init(void)
     esp_timer_create_args_t timer = {.callback = reconnect, .name = "wifi_reconnect"};
     ESP_ERROR_CHECK(esp_timer_create(&timer, &s_reconnect_timer));
 
-    esp_netif_create_default_wifi_sta();
+    // Sent with each request for an address: without it, routers show "espressif".
+    ESP_ERROR_CHECK(esp_netif_set_hostname(esp_netif_create_default_wifi_sta(), name_network()));
     s_hotspot = esp_netif_create_default_wifi_ap();
     esp_netif_ip_info_t ip = {
         .ip.addr = HOTSPOT_IP,

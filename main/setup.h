@@ -41,5 +41,3 @@ void setup_get_status(setup_status_t *out);
 void setup_finish(void);
 void setup_touch(void); // the page is in use
 void setup_tick(void);  // call it often, from the main loop
-
-const char *setup_hotspot_name(void);

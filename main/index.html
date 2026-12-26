@@ -374,7 +374,7 @@ async function start() {
     networks = (await (await fetch("/api/networks")).json()).data;
     $("server").value = status.serverUrl;
     $("auto-update").checked = !status.manualUpdates;
-    $("about").textContent = `${status.board}, firmware ${status.version}`;
+    $("about").textContent = `${status.board}, firmware ${status.version}. On your network: ${status.name}`;
     renderNetworks(status.ssid || status.savedSsid);
     if (renderStatus(status)) poll();
   } catch {

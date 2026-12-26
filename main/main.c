@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "identity.h"
 #include "lights.h"
+#include "name.h"
 #include "settings.h"
 #include "setup.h"
 #include "update.h"
@@ -34,7 +35,7 @@ static void print_banner(void)
            "  1. Join the Wi-Fi network  %s (no password)\n"
            "  2. Open                    http://" HOTSPOT_IP_STR "\n"
            "  Device code                %s\n\n",
-           setup_hotspot_name(), identity_device_code());
+           name_hotspot(), identity_device_code());
 }
 
 // Commands typed on the USB console, one per line.
@@ -149,12 +150,13 @@ void app_main(void)
     settings_init();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
+    name_init();
     wifi_init();
     identity_init(); // after the radio, see identity.h
     setup_init();
     connection_init();
     update_init();
-    ESP_LOGI(TAG, CONFIG_AGENT_BOARD_NAME ", device code %s", identity_device_code());
+    ESP_LOGI(TAG, CONFIG_AGENT_BOARD_NAME ", %s, device code %s", name_network(), identity_device_code());
 
     settings_t settings;
     settings_load(&settings);

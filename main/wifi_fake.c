@@ -10,6 +10,7 @@
 #include "esp_netif.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "name.h"
 
 static volatile bool s_online;
 
@@ -17,6 +18,7 @@ void wifi_init(void)
 {
     esp_netif_config_t netif_config = ESP_NETIF_DEFAULT_ETH();
     esp_netif_t *netif = esp_netif_new(&netif_config);
+    ESP_ERROR_CHECK(esp_netif_set_hostname(netif, name_network()));
     eth_mac_config_t mac_config = ETH_MAC_DEFAULT_CONFIG();
     eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
     phy_config.autonego_timeout_ms = 100;
