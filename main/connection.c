@@ -25,6 +25,7 @@
 #include "session.h"
 #include "settings.h"
 #include "setup.h"
+#include "start.h"
 #include "wifi.h"
 
 #define ENROLL_PATH "/api/v1/agent/enroll-device"
@@ -182,11 +183,13 @@ static bool parse_address(const char *server_url, address_t *out)
 
 static bool describe(esp_transport_handle_t socket)
 {
-    char message[320];
+    char message[384];
     int length = snprintf(message, sizeof(message),
                           "{\"type\":\"describe\",\"autoUpgrade\":false,"
-                          "\"pool\":{\"size\":%d,\"fastLaneReserved\":0}," DESCRIPTION "}",
-                          CHECKS_AT_ONCE, esp_app_get_description()->version);
+                          "\"pool\":{\"size\":%d,\"fastLaneReserved\":0},"
+                          "\"uptimeSeconds\":%" PRId64 ",\"startReason\":\"%s\"," DESCRIPTION "}",
+                          CHECKS_AT_ONCE, esp_timer_get_time() / 1000000, start_reason(),
+                          esp_app_get_description()->version);
     return esp_transport_ws_send_raw(socket, WS_TRANSPORT_OPCODES_TEXT | WS_TRANSPORT_OPCODES_FIN, message, length,
                                      TIMEOUT_MS) == length;
 }
