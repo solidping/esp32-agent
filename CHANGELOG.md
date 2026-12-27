@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/solidping/esp32-agent/compare/v0.4.0...v0.5.0) (2026-12-26)
+
+
+The board now tells SolidPing when it restarted, and why.
+
+### Features
+
+* tell SolidPing how long the board has been running and why it last started: power-on, restart, update, crash, watchdog, brownout or unknown. A lost connection does not reset the running time ([#9](https://github.com/solidping/esp32-agent/issues/9)) ([ace0969](https://github.com/solidping/esp32-agent/commit/ace096972315e3aed24e3ac3198b5e49b0a3eb59))
+
 ## [0.4.0](https://github.com/solidping/esp32-agent/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 
