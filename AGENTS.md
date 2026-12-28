@@ -19,10 +19,13 @@ Firmware (C, ESP-IDF) of the SolidPing agent for ESP32 boards. What it does and 
 - Settings are saved only after the network and the server answered.
 - The setup page (`main/index.html`) is one file without any external resource: the phone is offline.
   Text from the network goes through `textContent`, never `innerHTML`.
+- `CLA.md`: a change of its meaning needs a new `Version`, and then everyone signs again. Never delete the branch
+  `cla-signatures`. `.github/workflows/cla.yml` runs with a write token: it never checks out or runs a pull request.
 - Never name a real company: use `acme`. PR titles are conventional commits.
 
 ## Commands
 
 - `make build` (`BOARD=m5nanoc6` by default), `make test`. Both need Docker.
+- `node --test .github/cla/*.test.mjs`: the check of the contributor agreement, against a fake GitHub.
 - Releasing: merge the `chore(release): vX.Y.Z` PR of release-please. Every board in use installs that version
   within a day, so try it on a real board first. Never set the version by hand.

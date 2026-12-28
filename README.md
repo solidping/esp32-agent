@@ -161,3 +161,7 @@ a try on a real board, with an iPhone and an Android phone. The tests play the S
 `components/monocypher/` is a copy of [Monocypher](https://monocypher.org) 4.0.2, for Ed25519: SolidPing
 agents sign with it, and mbedTLS does not have it. `components/cjson/` is a copy of
 [cJSON](https://github.com/DaveGamble/cJSON) 1.7.19: ESP-IDF 6 no longer includes it.
+
+## License
+
+[AGPL-3.0](LICENSE). To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).
