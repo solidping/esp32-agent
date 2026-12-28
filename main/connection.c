@@ -2,6 +2,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "backoff.h"
@@ -22,6 +23,7 @@
 #include "http_parser.h"
 #include "identity.h"
 #include "name.h"
+#include "relay.h"
 #include "session.h"
 #include "settings.h"
 #include "setup.h"
@@ -32,7 +34,9 @@
 // What this agent is, sent when it enrolls and first on every connection. The server only hands it the
 // checks of these types. %s is the version.
 #define DESCRIPTION "\"device\":\"" CONFIG_AGENT_BOARD_NAME "\",\"software\":\"esp32-agent\",\"version\":\"%s\"," \
-                    "\"checkTypes\":" CHECK_TYPES ",\"capabilities\":[\"ipv4\",\"icmp\"]"
+                    "\"checkTypes\":" CHECK_TYPES ","
+#define CAPABILITIES "\"capabilities\":[\"ipv4\",\"icmp\"]"
+#define CAPABILITIES_RELAY "\"capabilities\":[\"ipv4\",\"icmp\",\"relay\"],\"relay\":"
 #define SOCKET_PATH "/api/v1/agent/ws"
 
 #define TIMEOUT_MS 10000
@@ -109,7 +113,7 @@ static int enroll(settings_t *settings)
     const char *server_url = settings->server_url;
     char body[384 + TOKEN_MAX];
     snprintf(body, sizeof(body),
-             "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\",\"enrollmentToken\":\"%s\"," DESCRIPTION "}",
+             "{\"ed25519PublicKey\":\"%s\",\"name\":\"%s\",\"enrollmentToken\":\"%s\"," DESCRIPTION CAPABILITIES "}",
              identity_public_key(), name_hotspot(), settings->enrollment_token,
              esp_app_get_description()->version);
 
@@ -183,15 +187,23 @@ static bool parse_address(const char *server_url, address_t *out)
 
 static bool describe(esp_transport_handle_t socket)
 {
-    char message[384];
-    int length = snprintf(message, sizeof(message),
+    char *message;
+    char *relay = relay_configure();
+    int length = asprintf(&message,
                           "{\"type\":\"describe\",\"autoUpgrade\":false,"
                           "\"pool\":{\"size\":%d,\"fastLaneReserved\":0},"
-                          "\"uptimeSeconds\":%" PRId64 ",\"startReason\":\"%s\"," DESCRIPTION "}",
+                          "\"uptimeSeconds\":%" PRId64 ",\"startReason\":\"%s\"," DESCRIPTION "%s%s}",
                           CHECKS_AT_ONCE, esp_timer_get_time() / 1000000, start_reason(),
-                          esp_app_get_description()->version);
-    return esp_transport_ws_send_raw(socket, WS_TRANSPORT_OPCODES_TEXT | WS_TRANSPORT_OPCODES_FIN, message, length,
-                                     TIMEOUT_MS) == length;
+                          esp_app_get_description()->version, relay != NULL ? CAPABILITIES_RELAY : CAPABILITIES,
+                          relay != NULL ? relay : "");
+    free(relay);
+    if (length < 0) {
+        return false;
+    }
+    bool sent = esp_transport_ws_send_raw(socket, WS_TRANSPORT_OPCODES_TEXT | WS_TRANSPORT_OPCODES_FIN, message,
+                                          length, TIMEOUT_MS) == length;
+    free(message);
+    return sent;
 }
 
 // Connects and stays connected. True when the connection was accepted.
@@ -295,6 +307,7 @@ static void run(void *arg)
 void connection_init(void)
 {
     checks_init();
+    relay_init();
     // TLS runs on this task.
     xTaskCreate(run, "connection", 8192, NULL, 4, NULL);
 }

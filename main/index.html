@@ -27,10 +27,12 @@ p { margin: 0 0 20px; }
 label, legend { display: block; margin: 0 0 6px; padding: 0; color: var(--heading); font-weight: 600; }
 fieldset { margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
 .field { margin-bottom: 20px; }
-input:not([type=radio], [type=checkbox]) {
+input:not([type=radio], [type=checkbox]), textarea {
   width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--heading); font: inherit;
 }
+textarea { display: block; height: auto; margin-top: 8px; padding: 10px 12px; resize: vertical; }
+summary { padding: 10px 0; color: var(--heading); font-weight: 600; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .networks { overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .networks label {
@@ -92,6 +94,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
           <input id="password" type="password" maxlength="64" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
           <button type="button" class="link" id="show" aria-pressed="false">Show</button>
         </div>
+        <p class="note" id="password-note" hidden>Leave it empty to keep the saved password.</p>
       </div>
       <div class="field">
         <label for="setup-code">Setup code (optional)</label>
@@ -102,6 +105,11 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
         <label for="server">SolidPing server</label>
         <input id="server" type="url" inputmode="url" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
       </div>
+      <details class="field" id="relay-field">
+        <summary>Addresses other checks may reach</summary>
+        <p class="note" id="relay-note">SolidPing can send other checks through this device, such as a database. They only reach what you list here, one address per line, and nothing if it is empty. The device's own checks (ping, TCP, HTTP, DNS) do not use this list.</p>
+        <textarea id="relay" rows="4" aria-label="Addresses other checks may reach" aria-describedby="relay-note" placeholder="192.168.1.20:5432&#10;nas.lan:22&#10;192.168.1.0/24" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>
+      </details>
       <label class="check"><input id="auto-update" type="checkbox"> Update the device automatically</label>
       <button class="primary">Connect</button>
     </form>
@@ -126,7 +134,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
     <output class="code" id="code"></output>
     <p>Copy the link, then paste it in your browser. This window closes with the hotspot, as soon as the link is copied.</p>
     <button class="primary" id="copy">Copy the link</button>
-    <button class="link" id="edit">Change the settings</button>
+    <button class="link edit">Change the settings</button>
   </section>
 
   <section id="connected-view" hidden>
@@ -134,12 +142,13 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
     <p id="connected"></p>
     <p>That's all. This window closes with the hotspot.</p>
     <button class="primary" id="close">Finish</button>
+    <button class="link edit">Change the settings</button>
   </section>
 
   <section id="closed-view" hidden>
     <h1 tabindex="-1" id="closed-title"></h1>
     <p id="closed-text"></p>
-    <p class="note">To change the network later, hold the device's button for 5 seconds.</p>
+    <p class="note">To change the settings later, hold the device's button for 5 seconds.</p>
   </section>
 
   <footer id="about"></footer>
@@ -158,6 +167,8 @@ const ERRORS = {
   invalidPassword: () => "A Wi-Fi password has at least 8 characters.",
   invalidSetupCode: () => "This is not a setup code. Copy it again in SolidPing, or leave the field empty.",
   invalidServerUrl: () => "The server address must start with https:// or http://.",
+  invalidAddress: (s, line) => `Line ${line} of the addresses cannot be used. Write an address, a range or a name, such as 192.168.1.20:5432, 192.168.1.0/24 or nas.lan:22, on 16 lines at most.`,
+  tooManyAddresses: () => "The list of addresses is too long: 16 lines and 640 characters at most.",
   busy: () => "The device is still trying the previous settings. Wait a moment and try again.",
   offline: () => "The device does not answer. Check that your phone is on the SolidPing hotspot.",
 };
@@ -166,6 +177,8 @@ let polling = false;
 let link = "";
 let usesCode = false;
 let editing = false; // back on the form after a setup that worked
+let saved = {}; // the network and the server of the last setup that worked
+let keepsPassword = false; // the board connects with what it saved: nothing to approve, most of the time
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "X-Setup": "1" }, body });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -176,8 +189,11 @@ function show(view) {
   scrollTo(0, 0);
 }
 
-function showError(code, status = {}) {
-  $("error").textContent = (ERRORS[code] || ERRORS.joinFailed)(status);
+// `error`: a code, and for some of them the number of a line.
+function showError(error, status = {}) {
+  const [code, line] = error.split(" ");
+  if (code === "invalidAddress") $("relay-field").open = true;
+  $("error").textContent = (ERRORS[code] || ERRORS.joinFailed)(status, line);
   $("error").hidden = false;
   $("error").scrollIntoView({ block: "center" });
 }
@@ -189,12 +205,17 @@ function parseSetupCode() {
 }
 
 const selected = () => document.querySelector("[name=network]:checked")?.value;
+const chosenSsid = () => selected() === OTHER ? $("other").value : selected() || "";
+// The device only uses its saved password again on the same network, for the same server.
+const mayKeepPassword = () => !!saved.ssid && chosenSsid() === saved.ssid && !$("setup-code").value.trim()
+  && $("server").value.trim() === saved.serverUrl;
 
 function updateFields() {
   const network = networks.find(n => n.ssid === selected());
   $("other-field").hidden = selected() !== OTHER;
   $("server-field").hidden = !!parseSetupCode();
   $("password-field").hidden = !!network && !network.secured;
+  $("password-note").hidden = !mayKeepPassword();
 }
 
 function renderNetworks(wanted) {
@@ -242,7 +263,9 @@ function renderStatus(status) {
   }
   const step = { joining: 0, checkingServer: 1, done: 2 }[status.phase];
   const connected = status.connection === "online";
-  const waits = status.setupCode === "sent" || status.setupCode === "accepted"; // else it needs an approval
+  const waits = status.setupCode === "sent" || status.setupCode === "accepted" // else it needs an approval
+    || (keepsPassword && status.connection === "offline");
+  if (step === 2) saved = { ssid: status.savedSsid, serverUrl: status.serverUrl };
   if (step === 2 && connected) {
     $("connected").textContent = `It joined “${status.ssid}” and is in SolidPing, at ${status.serverUrl}.`;
     show("connected-view");
@@ -293,7 +316,7 @@ async function poll() {
 }
 
 $("networks").addEventListener("change", updateFields);
-$("setup-code").addEventListener("input", updateFields);
+$("form").addEventListener("input", updateFields);
 $("rescan").addEventListener("click", rescan);
 $("show").addEventListener("click", () => {
   const visible = $("password").type === "password";
@@ -306,10 +329,11 @@ $("form").addEventListener("submit", async event => {
   event.preventDefault();
   $("error").hidden = true;
   const button = $("form").querySelector(".primary");
-  const ssid = selected() === OTHER ? $("other").value : selected() || "";
+  const ssid = chosenSsid();
   const password = $("password-field").hidden ? "" : $("password").value;
   const network = networks.find(n => n.ssid === ssid);
-  if (network?.secured && password.length < 8) return showError("invalidPassword");
+  keepsPassword = !password && mayKeepPassword();
+  if (network?.secured && password.length < 8 && !keepsPassword) return showError("invalidPassword");
   const setupCode = parseSetupCode();
   if (!setupCode && $("setup-code").value.trim()) return showError("invalidSetupCode");
   usesCode = !!setupCode;
@@ -319,7 +343,8 @@ $("form").addEventListener("submit", async event => {
     const response = await post("/api/setup",
       new URLSearchParams({
         ssid, password, serverUrl: setupCode?.serverUrl || $("server").value.trim(),
-        manualUpdates: $("auto-update").checked ? 0 : 1, ...(setupCode && { enrollmentToken: setupCode.token }),
+        manualUpdates: $("auto-update").checked ? 0 : 1, relay: $("relay").value,
+        ...(setupCode && { enrollmentToken: setupCode.token }), ...(keepsPassword && { keepPassword: 1 }),
       }));
     if (response.ok) poll();
     else showError((await response.text()).trim());
@@ -359,7 +384,7 @@ $("copy").addEventListener("click", () => {
     : "Paste the link you copied, once your phone is back on its usual network.");
 });
 
-$("edit").addEventListener("click", () => {
+for (const button of document.querySelectorAll(".edit")) button.addEventListener("click", () => {
   editing = true;
   $("setup-code").value = "";
   updateFields();
@@ -374,6 +399,9 @@ async function start() {
     networks = (await (await fetch("/api/networks")).json()).data;
     $("server").value = status.serverUrl;
     $("auto-update").checked = !status.manualUpdates;
+    $("relay").value = status.relay.join("\n");
+    $("relay-field").open = status.relay.length > 0;
+    saved = { ssid: status.savedSsid, serverUrl: status.serverUrl };
     $("about").textContent = `${status.board}, firmware ${status.version}. On your network: ${status.name}`;
     renderNetworks(status.ssid || status.savedSsid);
     if (renderStatus(status)) poll();

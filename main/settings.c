@@ -31,6 +31,20 @@ esp_err_t settings_save(const settings_t *settings)
     return settings_set_blob("settings", settings, sizeof(*settings));
 }
 
+void settings_load_relay_list(relay_list_t out)
+{
+    if (!settings_get_blob("relay", out, sizeof(relay_list_t))) {
+        out[0] = '\0';
+    }
+}
+
+esp_err_t settings_save_relay_list(const relay_list_t list)
+{
+    relay_list_t saved;
+    settings_load_relay_list(saved);
+    return strcmp(saved, list) == 0 ? ESP_OK : settings_set_blob("relay", list, sizeof(relay_list_t));
+}
+
 bool settings_get_blob(const char *key, void *out, size_t size)
 {
     size_t stored = 0;

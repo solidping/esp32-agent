@@ -30,9 +30,9 @@ bool setup_is_open(void);
 // The board may talk to SolidPing: no setup is open, or it is done and the page only shows the result.
 bool setup_lets_connect(void);
 
-// Tries the settings in the background and saves them only if both the network and the server
-// answer. Returns false while a previous try runs.
-bool setup_try(const settings_t *settings);
+// Tries the settings in the background and saves them, with the addresses of the relay, only if
+// both the network and the server answer. Returns false while a previous try runs.
+bool setup_try(const settings_t *settings, const relay_list_t relay_list);
 bool setup_is_busy(void); // a try runs
 void setup_get_status(setup_status_t *out);
 

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "allow_list.h"
 #include "esp_err.h"
 
 #define SSID_MAX 32
@@ -25,6 +26,12 @@ typedef struct {
 void settings_init(void);
 void settings_load(settings_t *out);
 esp_err_t settings_save(const settings_t *settings);
+
+// The addresses that the relay may reach (allow_list.h), empty at first. Not in settings_t: the firmware from before
+// the relay, which a board goes back to when an update fails, could not read a longer one.
+typedef char relay_list_t[ALLOW_LIST_MAX + 1];
+void settings_load_relay_list(relay_list_t out);
+esp_err_t settings_save_relay_list(const relay_list_t list);
 
 // Raw values kept beside the settings (identity key).
 // settings_get_blob returns false when the value is missing or has another size.

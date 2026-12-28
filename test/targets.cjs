@@ -47,6 +47,7 @@ function dnsAnswer(query, tcp) {
 }
 
 const servers = [];
+let connections = 0; // open ones, to the TCP port
 
 function start() {
   execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2",
@@ -55,6 +56,8 @@ function start() {
   servers.push(http.createServer(answer).listen(PORTS.http), http.createServer(answer).listen(PORTS.other));
   servers.push(https.createServer(tls, answer).listen(PORTS.https));
   servers.push(net.createServer(socket => {
+    connections++;
+    socket.on("close", () => connections--);
     socket.on("error", () => {});
     socket.on("data", data => {
       const text = data.toString("latin1");
@@ -82,4 +85,4 @@ function stop() {
   }
 }
 
-module.exports = { PORTS, requests, start, stop };
+module.exports = { PORTS, requests, start, stop, connections: () => connections };

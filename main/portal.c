@@ -2,7 +2,9 @@
 
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "connection.h"
 #include "esp_app_desc.h"
@@ -15,7 +17,7 @@
 #include "wifi.h"
 
 #define NETWORKS_MAX 20
-#define BODY_MAX 1400 // every byte of the longest values, percent-encoded
+#define BODY_MAX (1400 + 3 * ALLOW_LIST_MAX) // every byte of the longest values, percent-encoded
 
 static const char *TAG = "portal";
 
@@ -102,6 +104,21 @@ static esp_err_t get_page(httpd_req_t *req)
     return httpd_resp_sendstr(req, index_html);
 }
 
+// As a JSON array of its lines.
+static void send_relay_list(httpd_req_t *req)
+{
+    relay_list_t list;
+    char *rest;
+    settings_load_relay_list(list);
+    // An empty chunk would end the answer.
+    const char *before = ",\"relay\":[";
+    for (char *line = strtok_r(list, "\n", &rest); line != NULL; line = strtok_r(NULL, "\n", &rest)) {
+        send_field(req, before, line);
+        before = ",";
+    }
+    httpd_resp_sendstr_chunk(req, before[1] != '\0' ? ",\"relay\":[]" : "]");
+}
+
 static esp_err_t send_networks(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "application/json");
@@ -165,6 +182,7 @@ static esp_err_t get_status(httpd_req_t *req)
     send_field(req, ",\"setupCode\":", answer == TOKEN_ACCEPTED ? "accepted"
                                       : answer == TOKEN_REFUSED ? "refused"
                                       : settings.enrollment_token[0] ? "sent" : "none");
+    send_relay_list(req);
     httpd_resp_sendstr_chunk(req, settings.manual_updates ? ",\"manualUpdates\":true}" : ",\"manualUpdates\":false}");
     return httpd_resp_send_chunk(req, NULL, 0);
 }
@@ -237,6 +255,51 @@ static bool is_token(const char *value)
     return true;
 }
 
+// Reads the settings out of a form-encoded body. Returns NULL, or the code of what is wrong with them.
+static const char *read_settings(const char *body, settings_t *settings, relay_list_t relay_list)
+{
+    static char error[32];
+    char value[2];
+    settings_t saved;
+    settings_load(&saved);
+    if (!form_value(body, "ssid", settings->ssid, sizeof(settings->ssid)) || settings->ssid[0] == '\0') {
+        return "invalidSsid";
+    }
+    if (!form_value(body, "password", settings->password, sizeof(settings->password)) ||
+        (settings->password[0] != '\0' && strlen(settings->password) < 8)) {
+        return "invalidPassword";
+    }
+    if (!form_value(body, "serverUrl", settings->server_url, sizeof(settings->server_url)) ||
+        !normalize_url(settings->server_url)) {
+        return "invalidServerUrl";
+    }
+    if (strstr(body, "enrollmentToken=") != NULL &&
+        (!form_value(body, "enrollmentToken", settings->enrollment_token, sizeof(settings->enrollment_token)) ||
+         !is_token(settings->enrollment_token))) {
+        return "invalidSetupCode";
+    }
+    // The saved password is only kept for the same server: whoever is in range of the open hotspot cannot use it to
+    // move the board to theirs.
+    if (form_value(body, "keepPassword", value, sizeof(value)) && value[0] == '1') {
+        if (strcmp(settings->ssid, saved.ssid) != 0 || strcmp(settings->server_url, saved.server_url) != 0 ||
+            settings->enrollment_token[0] != '\0') {
+            return "invalidPassword";
+        }
+        memcpy(settings->password, saved.password, sizeof(settings->password));
+    }
+    relay_list[0] = '\0';
+    if (strstr(body, "relay=") != NULL && !form_value(body, "relay", relay_list, sizeof(relay_list_t))) {
+        return "tooManyAddresses";
+    }
+    int line = allow_list_normalize(relay_list);
+    if (line > 0) {
+        snprintf(error, sizeof(error), "invalidAddress %d", line);
+        return error;
+    }
+    settings->manual_updates = form_value(body, "manualUpdates", value, sizeof(value)) && value[0] == '1';
+    return NULL;
+}
+
 static esp_err_t post_setup(httpd_req_t *req)
 {
     if (!from_hotspot(req) || !from_page(req)) {
@@ -244,14 +307,15 @@ static esp_err_t post_setup(httpd_req_t *req)
     }
     setup_touch();
 
-    static char body[BODY_MAX + 1]; // the HTTP server runs one handler at a time
-    if (req->content_len > BODY_MAX) {
+    char *body = req->content_len <= BODY_MAX ? malloc(req->content_len + 1) : NULL;
+    if (body == NULL) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "tooLong");
     }
     size_t len = 0;
     while (len < req->content_len) {
         int n = httpd_req_recv(req, body + len, req->content_len - len);
         if (n <= 0) {
+            free(body);
             return ESP_FAIL;
         }
         len += n;
@@ -259,26 +323,14 @@ static esp_err_t post_setup(httpd_req_t *req)
     body[len] = '\0';
 
     settings_t settings = {0};
-    if (!form_value(body, "ssid", settings.ssid, sizeof(settings.ssid)) || settings.ssid[0] == '\0') {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidSsid");
+    relay_list_t relay_list;
+    const char *error = read_settings(body, &settings, relay_list);
+    explicit_bzero(body, len);
+    free(body);
+    if (error != NULL) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, error);
     }
-    if (!form_value(body, "password", settings.password, sizeof(settings.password)) ||
-        (settings.password[0] != '\0' && strlen(settings.password) < 8)) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidPassword");
-    }
-    if (!form_value(body, "serverUrl", settings.server_url, sizeof(settings.server_url)) ||
-        !normalize_url(settings.server_url)) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidServerUrl");
-    }
-    if (strstr(body, "enrollmentToken=") != NULL &&
-        (!form_value(body, "enrollmentToken", settings.enrollment_token, sizeof(settings.enrollment_token)) ||
-         !is_token(settings.enrollment_token))) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalidSetupCode");
-    }
-    char value[2];
-    settings.manual_updates = form_value(body, "manualUpdates", value, sizeof(value)) && value[0] == '1';
-    memset(body, 0, sizeof(body));
-    if (!setup_try(&settings)) {
+    if (!setup_try(&settings, relay_list)) {
         httpd_resp_set_status(req, "409 Conflict");
         return httpd_resp_sendstr(req, "busy");
     }

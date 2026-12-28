@@ -3,8 +3,9 @@
 Firmware that turns a small ESP32 board into a [SolidPing](https://github.com/solidping/solidping)
 monitoring agent, set up from a phone, without an app.
 
-Status: prototype. The board runs ping, TCP, HTTP and DNS checks from its own network. It needs a SolidPing
-server with [device codes](https://github.com/solidping/solidping/pull/1778).
+Status: prototype. The board runs ping, TCP, HTTP and DNS checks from its own network, and carries the
+connections of [the other checks](#relay), such as a database or SSH, for the addresses you allow. It needs a
+SolidPing server with [device codes](https://github.com/solidping/solidping/pull/1778).
 
 ## Boards
 
@@ -45,7 +46,8 @@ link: paste it in a browser to approve the board. Typing the code in **Register 
 Until then the board asks every 5 seconds for 10 minutes, then twice as long after each refusal, up to a day.
 Press its button to ask at once.
 
-The device code never changes. To see it again, hold the button for 5 seconds and join the hotspot.
+The device code never changes. To see it again, hold the button for 5 seconds and join the hotspot. To change
+another setting there, leave the password empty: the board keeps the saved one for the same network and server.
 
 On the Wi-Fi network the board is called `solidping-agent-<board>-xxxx`, for example `solidping-agent-m5nanoc6-a71c`:
 look for it in the list of your router. `xxxx` is the end of its hotspot's name and of its MAC address. A router that already
@@ -90,10 +92,33 @@ Choose the board's private location as the region of a check. The results look l
 | `dns` | A, AAAA, CNAME, MX, NS, TXT and CAA records, expected values, a chosen server | other records |
 
 - The board runs 4 checks at once, 2 of them over HTTP or TLS. The others wait for their turn.
-- IPv4 only. No tunnels, and no secrets that are encrypted for an agent.
+- IPv4 only. The board opens no tunnel for its own checks, and reads no secrets that are encrypted for an agent.
 - A check that asks for something else ends in error and names it ("this device does not support the option
   body_pattern"), so that it is never up or down for a wrong reason.
 - With `verify_ssl`, a certificate must be signed by an authority of Mozilla's list, as of the firmware's build.
+
+## Relay
+
+A check of a type that the board does not run can still go through it. SolidPing's server speaks the protocol
+(PostgreSQL, Redis, SSH, TLS...), and the board only opens the TCP connection and carries its bytes. It needs a
+server with [this change](https://github.com/solidping/solidping/pull/1900).
+
+1. On the setup page, open **Addresses other checks may reach** and list them, one per line. The list is empty at
+   first, and then nothing goes through the board.
+2. In SolidPing, create the check and tick the private location under **Regions**. The form says that it runs on
+   SolidPing's servers, through the location.
+
+| Line | Allows |
+|---|---|
+| `192.168.1.20:5432` | One port of one address |
+| `nas.lan:22` | One port of a name, whatever private or public address the board's DNS server gives for it |
+| `192.168.1.0/24` | Every port of a range, from `/8` to `/32` |
+
+- 16 lines at most. The list is only edited on the board, never from SolidPing, which shows it.
+- Never allowed, even inside a range: the board itself, broadcast, multicast and `169.254.x.x`.
+- 6 connections at once, over TCP and IPv4. One more is answered "busy".
+- Between the server and the board, everything is inside the board's own connection to SolidPing (HTTPS). Between the
+  board and the target, only the protocol of the check protects it, such as TLS or SSH.
 
 ## Updates
 
@@ -115,6 +140,9 @@ the setup page, turns this off. The `update` command of the USB console looks at
   the time from the server's answers.
 - Updates are signed (Ed25519). The board refuses a file that the release key did not sign, for its model and
   its version, and never installs an older version.
+- The relay is off until somebody fills its list on the setup page. Whoever controls the SolidPing server can
+  then reach the listed addresses, and nothing else, through the board: list single ports rather than ranges.
+- The setup page keeps the saved Wi-Fi password for the same network and server only, and never shows it.
 - Flash is not encrypted yet: whoever takes the board can read the Wi-Fi password and the key.
 
 ## Develop
