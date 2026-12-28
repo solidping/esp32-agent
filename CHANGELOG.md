@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/solidping/esp32-agent/compare/v0.5.0...v0.6.0) (2026-12-28)
+
+
+### Features
+
+* carry the connections of the checks the board cannot run ([#13](https://github.com/solidping/esp32-agent/issues/13)) ([a67d595](https://github.com/solidping/esp32-agent/commit/a67d595cb657574819371f9c3bba134dd8d35a70))
+
 ## [0.5.0](https://github.com/solidping/esp32-agent/compare/v0.4.0...v0.5.0) (2026-12-26)
 
 
