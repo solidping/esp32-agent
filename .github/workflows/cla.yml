@@ -1,47 +1,19 @@
-# Blocks a pull request until everyone who wrote it signed CLA.md (commit status `CLA`).
-#
-# People sign with a comment. Signatures are files of the branch `cla-signatures`, created by the first one:
-# never delete that branch. For contributions merged before the CLA: open an issue labelled `cla` and ask their
-# authors to post the same comment there.
-#
-# To use it in another repository: copy CLA.md, .github/cla/ and this file, then make the status `CLA` required.
-# To share the signatures between repositories, set CLA_STORE_REPO and CLA_STORE_TOKEN (contents: write there).
-#
-# pull_request_target gives a write token to pull requests of forks: never check out their code here.
+# Asks the authors of a pull request to sign the CLA: https://github.com/solidping/cla
 name: CLA
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
   issue_comment:
     types: [created]
 permissions: {}
-env:
-  # GitHub accounts and commit emails that do not sign: the owner and the bots.
-  CLA_EXEMPT: fclairamb, claude, noreply@anthropic.com, renovate[bot], github-actions[bot]
 jobs:
-  check:
-    if: github.event_name == 'pull_request_target'
-    runs-on: ubuntu-latest
+  cla:
+    uses: solidping/cla/.github/workflows/check.yml@v1
     permissions:
       contents: read
-      pull-requests: write
-      statuses: write
-    steps: &steps
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-      - run: node .github/cla/cla.mjs
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-  sign:
-    if: >-
-      github.event_name == 'issue_comment' &&
-      (contains(github.event.comment.body, 'SolidPing CLA') || startsWith(github.event.comment.body, '/cla'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
       issues: write
       pull-requests: write
       statuses: write
-    steps: *steps
+    secrets:
+      CLA_TOKEN: ${{ secrets.CLA_TOKEN }}

@@ -1,6 +1,8 @@
 name: CI
 on:
   push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -14,11 +16,6 @@ jobs:
           name: firmware-m5nanoc6
           path: dist/*.bin
           if-no-files-found: error
-  cla:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: node --test .github/cla/*.test.mjs
   test:
     runs-on: ubuntu-latest
     steps:
