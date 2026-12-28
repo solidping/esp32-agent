@@ -2,10 +2,13 @@
 
 ## [0.6.0](https://github.com/solidping/esp32-agent/compare/v0.5.0...v0.6.0) (2026-12-28)
 
+The board can now carry the connections of the checks it does not run itself, such as PostgreSQL, Redis or SSH. Nothing goes through it until you list the addresses it may reach.
 
 ### Features
 
-* carry the connections of the checks the board cannot run ([#13](https://github.com/solidping/esp32-agent/issues/13)) ([a67d595](https://github.com/solidping/esp32-agent/commit/a67d595cb657574819371f9c3bba134dd8d35a70))
+* carry the connections of the other checks: SolidPing's server speaks the protocol, and the board opens the TCP connection on its own network, up to 6 at once. It needs a SolidPing server with [this change](https://github.com/solidping/solidping/pull/1900); with another server, nothing changes ([#13](https://github.com/solidping/esp32-agent/issues/13)) ([a67d595](https://github.com/solidping/esp32-agent/commit/a67d595cb657574819371f9c3bba134dd8d35a70))
+* choose what these checks may reach, on the setup page, under "Addresses other checks may reach": up to 16 addresses, names or ranges, each with an optional port. The list is empty at first, and SolidPing cannot change it ([#13](https://github.com/solidping/esp32-agent/issues/13)) ([a67d595](https://github.com/solidping/esp32-agent/commit/a67d595cb657574819371f9c3bba134dd8d35a70))
+* change the settings without typing the Wi-Fi password again, when the network and the server stay the same ([#13](https://github.com/solidping/esp32-agent/issues/13)) ([a67d595](https://github.com/solidping/esp32-agent/commit/a67d595cb657574819371f9c3bba134dd8d35a70))
 
 ## [0.5.0](https://github.com/solidping/esp32-agent/compare/v0.4.0...v0.5.0) (2026-12-26)
 
