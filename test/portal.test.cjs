@@ -100,6 +100,7 @@ function openSocket(req, socket) {
       if (frame.opcode === 0xa) solidping.pongs++;
       else if (!socket.described) socket.described = solidping.firstMessages.push(JSON.parse(frame.payload));
       else if (frame.opcode === 1) answerMessage(socket, JSON.parse(frame.payload));
+      else if (frame.opcode === 2) takeRelayed(frame.payload);
     }
   });
   solidping.sockets.push(socket);
@@ -123,6 +124,65 @@ function sendMessage(socket, message) {
   const text = Buffer.from(JSON.stringify(message));
   const frame = (first, data) => Buffer.concat([Buffer.from([first, 126, data.length >> 8, data.length & 255]), data]);
   socket.write(Buffer.concat([frame(0x01, text.subarray(0, 10)), frame(0x80, text.subarray(10))]));
+}
+
+// SolidPing's side of the relay (server/internal/relay), whose checks go through the board.
+const OPEN = 1, OPENED = 2, DATA = 3, WINDOW = 4, END = 5, RESET = 6;
+const OK = 0, REFUSED = 1, TIMED_OUT = 3, NAME_NOT_FOUND = 4, NOT_ALLOWED = 5, BUSY = 6, UNSUPPORTED = 7, EXPIRED = 9;
+const RELAY_LIST = ["10.0.2.2", "10.0.2.0/24:80", "acme.invalid:22"];
+const streams = [null]; // by their number
+
+function relay(type, stream, ...parts) {
+  const payload = Buffer.concat([Buffer.from([type, 0, stream >> 8, stream & 255]), ...parts]);
+  solidping.sockets.at(-1).write(Buffer.concat([Buffer.from([0x82, 126, payload.length >> 8, payload.length & 255]), payload]));
+}
+
+const u32 = value => Buffer.from([value >>> 24, value >> 16 & 255, value >> 8 & 255, value & 255]);
+
+function takeRelayed(payload) {
+  const stream = streams[payload.readUInt16BE(2)];
+  const text = start => payload.toString("utf8", start);
+  assert.ok(stream && !stream.reset, `message for a stream that is over: ${payload.toString("hex", 0, 16)}`);
+  switch (payload[0]) {
+    case OPENED:
+      stream.opened = { reason: payload[4], text: text(16) };
+      stream.window = payload.readUInt32BE(12);
+      break;
+    case DATA:
+      assert.ok(!stream.ended && payload.length <= 4 + 2048);
+      stream.data = Buffer.concat([stream.data, payload.subarray(4)]);
+      if (stream.asksMore) relay(WINDOW, stream.id, u32(payload.length - 4));
+      break;
+    case WINDOW:
+      stream.window += payload.readUInt32BE(4);
+      break;
+    case END:
+      stream.ended = true;
+      break;
+    case RESET:
+      stream.reset = { reason: payload[4], text: text(5) };
+      break;
+    default:
+      assert.fail(`unexpected type ${payload[0]}`);
+  }
+}
+
+async function openStream(host, port, { network = 1, timeout = 5000, limit = 0, window = 65536 } = {}) {
+  const stream = { id: streams.length, data: Buffer.alloc(0), window: 0, asksMore: true };
+  streams.push(stream);
+  relay(OPEN, stream.id, Buffer.from([network, 0, port >> 8, port & 255]), u32(timeout), u32(limit), u32(window), Buffer.from(host));
+  await until(`no answer for ${host}:${port}`, () => stream.opened);
+  return stream;
+}
+
+async function sendData(stream, data) {
+  for (let start = 0; start < data.length;) {
+    await until("the board takes no more data", () => stream.window > 0);
+    const part = data.subarray(start, start + Math.min(stream.window, 2048));
+    stream.window -= part.length;
+    start += part.length;
+    relay(DATA, stream.id, part);
+  }
 }
 
 let lastJob = 0;
@@ -275,8 +335,13 @@ test("bad values are refused by the board itself", async () => {
   assert.deepEqual(await send({ serverUrl: "https://acme.com/?a" }), [400, "invalidServerUrl"]);
   assert.deepEqual(await send({ enrollmentToken: 'spe_"' }), [400, "invalidSetupCode"]);
   assert.deepEqual(await send({ enrollmentToken: "x".repeat(101) }), [400, "invalidSetupCode"]);
+  assert.deepEqual(await send({ relay: "192.168.1.0/24\r\n\r\n192.168.1.300:22" }), [400, "invalidAddress 3"]);
+  assert.deepEqual(await send({ relay: "nas.lan\n".repeat(17) }), [400, "invalidAddress 17"]);
+  assert.deepEqual(await send({ relay: "x".repeat(641) }), [400, "tooManyAddresses"]);
+  assert.deepEqual(await send({ keepPassword: 1 }), [400, "invalidPassword"], "there is none yet");
   assert.equal((await send({ serverUrl: "https://" + "a".repeat(2000) }))[0], 400);
   assert.equal((await status()).phase, "idle");
+  assert.deepEqual((await status()).relay, []);
 });
 
 test("the page lists the networks", async () => {
@@ -312,6 +377,14 @@ test("each failure says what to fix, and keeps what was typed", async () => {
 
   await fill({ network: "acme-home", password: PASSWORD, url: "http://10.0.2.2:4072" });
   await page.getByText("no SolidPing server answers at http://10.0.2.2:4072").waitFor({ timeout: 20000 });
+
+  const relay = page.getByRole("textbox", { name: "Addresses other checks may reach" });
+  assert.ok(await relay.isHidden());
+  await page.getByText("Addresses other checks may reach").click();
+  await relay.fill("nas.lan:22\n169.254.169.254");
+  await fill({ network: "acme-home", password: PASSWORD });
+  await page.getByText("Line 2 of the addresses cannot be used").waitFor();
+  await relay.fill("");
   assert.equal((await status()).savedSsid, "", "nothing is saved before everything works");
 });
 
@@ -363,12 +436,35 @@ test("with a setup code, the board is connected before the hotspot closes", asyn
   await until("the board answers a ping", () => solidping.pongs === 1);
   assert.equal((await status()).setupCode, "accepted");
   const code = (await status()).deviceCode;
+  assert.equal(solidping.firstMessages[0].relay, undefined);
+  const sent = solidping.tokens.length;
+
+  // Another password can be asked for the network, but not for the server of someone else.
+  const other = new URLSearchParams({ ssid: CAFE, password: "", keepPassword: 1, serverUrl: "http://10.0.2.2:4072" });
+  const refused = await fetch(`${BOARD}/api/setup`, { method: "POST", headers: { "X-Setup": "1" }, body: other });
+  assert.deepEqual([refused.status, await refused.text()], [400, "invalidPassword"]);
+
+  // The list of the addresses changes without the Wi-Fi password.
+  await page.getByRole("button", { name: "Change the settings" }).click();
+  await page.getByText("Addresses other checks may reach").click();
+  await page.getByRole("textbox", { name: "Addresses other checks may reach" }).fill(`${RELAY_LIST.join("\n")}\n`);
+  await page.getByText("Leave it empty to keep the saved password").waitFor();
+  await fill({ network: CAFE, password: "" });
+  await page.getByText("Connecting to SolidPing").waitFor();
+  await page.getByRole("heading", { name: "The device is connected" }).waitFor({ timeout: 20000 });
+  await until("the board describes its list", () => solidping.firstMessages.length === 2);
+  assert.deepEqual((await status()).relay, RELAY_LIST);
+  await page.reload();
+  await page.getByRole("heading", { name: "The device is connected" }).waitFor();
+  await page.getByRole("button", { name: "Change the settings" }).click();
+  assert.equal(await page.getByRole("textbox", { name: "Addresses other checks may reach" }).inputValue(), RELAY_LIST.join("\n"));
+  await shot("8-addresses");
+  await page.reload();
 
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("heading", { name: "The device is ready" }).waitFor();
   await new Promise(resolve => setTimeout(resolve, 4000));
   await assert.rejects(fetch(`${BOARD}/api/status`, { signal: AbortSignal.timeout(2000) }), "the page is closed");
-  const sent = solidping.tokens.length;
 
   const bootLogs = () => consoleLog().match(/device code \S{14}/g) ?? [];
   execFileSync("docker", ["restart", "-t", "0", "esp32-agent-qemu"]);
@@ -376,19 +472,20 @@ test("with a setup code, the board is connected before the hotspot closes", asyn
   assert.deepEqual(bootLogs(), [`device code ${code}`, `device code ${code}`]);
   await assert.rejects(fetch(`${BOARD}/api/status`, { signal: AbortSignal.timeout(2000) }),
     "a board that is set up opens no hotspot");
-  await until("the board connects again by itself", () => solidping.sockets.length === 2);
+  await until("the board connects again by itself", () => solidping.sockets.length === 3);
   assert.equal(solidping.tokens.length, sent, "the token is forgotten once it was used");
   assert.ok(solidping.badClocks > 0, "the board had no clock after its restart, and set it from the answer");
   assert.equal(solidping.badSignatures, 0);
 
-  await until("the board describes itself", () => solidping.firstMessages.length === 2);
+  await until("the board describes itself", () => solidping.firstMessages.length === 3);
   assert.match(solidping.description.version, /^\d+\.\d+\.\d+/);
   assert.deepEqual({ ...solidping.description, version: "" },
     { device: "QEMU", software: "esp32-agent", version: "", checkTypes: ["dns", "http", "icmp", "tcp"], capabilities: ["ipv4", "icmp"] });
-  for (const { uptimeSeconds, startReason, ...message } of solidping.firstMessages) {
+  const relay = { capabilities: ["ipv4", "icmp", "relay"], relay: { allow: RELAY_LIST, maxStreams: 6 } };
+  for (const [i, { uptimeSeconds, startReason, ...message }] of solidping.firstMessages.entries()) {
     assert.ok(Number.isInteger(uptimeSeconds) && uptimeSeconds >= 0, `uptime ${uptimeSeconds}`);
     assert.equal(startReason, "power-on");
-    assert.deepEqual(message, { type: "describe", autoUpgrade: false, pool: { size: 4, fastLaneReserved: 0 }, ...solidping.description }, "first, and on every connection");
+    assert.deepEqual(message, { type: "describe", autoUpgrade: false, pool: { size: 4, fastLaneReserved: 0 }, ...solidping.description, ...(i > 0 && relay) }, "first, and on every connection");
   }
 });
 
@@ -582,6 +679,79 @@ test("the board runs four checks at once, each at its time", async () => {
   assert.equal(new Set(uids).size, uids.length, "each result is sent once");
 });
 
+test("the board carries the connections of other checks", async () => {
+  const page = await openStream("10.0.2.2", PORTS.http);
+  assert.deepEqual(page.opened, { reason: OK, text: `10.0.2.2:${PORTS.http}` });
+  assert.equal(page.window, 4096);
+  const body = "b".repeat(50_000);
+  await sendData(page, Buffer.from(`POST /large HTTP/1.1\r\nHost: acme.com\r\nConnection: close\r\nContent-Length: ${body.length}\r\n\r\n${body}`));
+  await until("the whole page", () => page.ended);
+  assert.ok(requests.at(-1).body === body);
+  assert.match(page.data.toString(), /^HTTP\/1.1 200 OK\r\n/);
+  assert.ok(page.data.length > 200_000 && page.data.includes("all sys") && page.data.includes("tems go"));
+  relay(END, page.id);
+
+  // Nothing more comes when the server does not ask for it, and the board does its own checks meanwhile.
+  const slow = await openStream("10.0.2.2", PORTS.http, { window: 5000 });
+  slow.asksMore = false;
+  await sendData(slow, Buffer.from("GET /large HTTP/1.0\r\n\r\n"));
+  await until("the first bytes", () => slow.data.length === 5000);
+  assert.equal((await check("http", { url: `https://10.0.2.2:${PORTS.https}/`, verify_ssl: false })).status, UP);
+  assert.equal(slow.data.length, 5000);
+  slow.asksMore = true;
+  relay(WINDOW, slow.id, u32(3000));
+  await until("the rest", () => slow.ended);
+  assert.ok(slow.data.length > 200_000);
+  relay(RESET, slow.id, Buffer.from([OK]));
+
+  // One side ends before the other.
+  const quit = await openStream("10.0.2.2", PORTS.tcp);
+  await sendData(quit, Buffer.from("QUIT\r\n"));
+  await until("the end of the target", () => quit.ended);
+  assert.equal(quit.data.toString(), "bye");
+  relay(END, quit.id);
+  const half = await openStream("10.0.2.2", PORTS.http);
+  await sendData(half, Buffer.from("GET /200 HTTP/1.0\r\n\r\n"));
+  relay(END, half.id);
+  await until("the answer after the end of the question", () => half.ended);
+  assert.match(half.data.toString(), /^HTTP\/1.1 200 OK\r\n/);
+  await until("no connection stays", () => targets.connections() === 0);
+});
+
+test("the board only connects to what its owner allowed", async () => {
+  const reasons = [
+    ["10.0.2.2", PORTS.closed, {}, REFUSED],
+    ["10.0.2.3", 81, {}, NOT_ALLOWED],
+    ["10.0.2.15", 80, {}, NOT_ALLOWED], // the board itself, in an allowed range
+    ["10.0.2.255", 80, {}, NOT_ALLOWED],
+    ["127.0.0.1", 80, {}, NOT_ALLOWED],
+    ["10.0.2.2", 0, {}, NOT_ALLOWED],
+    ["10.0.2.2", PORTS.dns, { network: 2 }, UNSUPPORTED],
+  ];
+  for (const [host, port, options, reason] of reasons) {
+    assert.equal((await openStream(host, port, options)).opened.reason, reason, `${host}:${port}`);
+  }
+  assert.equal((await openStream("10.0.2.15", 80)).opened.text, "10.0.2.15:80");
+  // Where the tests run, the DNS server may not answer at all.
+  const missing = await openStream("acme.invalid", 22, { timeout: 3000 });
+  assert.ok([NAME_NOT_FOUND, TIMED_OUT].includes(missing.opened.reason), JSON.stringify(missing.opened));
+});
+
+test("the board carries six connections at once, each for the time it was given", async () => {
+  const open = [];
+  for (let i = 0; i < 6; i++) open.push(await openStream("10.0.2.2", PORTS.tcp, { limit: i === 0 ? 2000 : 0 }));
+  assert.deepEqual(open.map(stream => stream.opened.reason), Array(6).fill(OK));
+  assert.equal((await openStream("10.0.2.2", PORTS.tcp)).opened.reason, BUSY);
+  await Promise.all(open.map(stream => sendData(stream, Buffer.from("PING\r\n"))));
+  await until("the six answers", () => open.every(stream => stream.data.toString("latin1") === "+PONG\r\n\xff"));
+  await until("the end of its time", () => open[0].reset);
+  assert.equal(open[0].reset.reason, EXPIRED);
+  open[0] = await openStream("10.0.2.2", PORTS.tcp);
+  assert.equal(open[0].opened.reason, OK);
+  // The others end with the connection to SolidPing, in the next test.
+  assert.equal(targets.connections(), 6);
+});
+
 test("a result from before a lost connection is not sent on the next one", async () => {
   const connections = solidping.sockets.length;
   const lost = addJob("tcp", { host: "10.0.2.2", port: PORTS.tcp, expect_data: "x", timeout: "6s" });
@@ -593,6 +763,7 @@ test("a result from before a lost connection is not sent on the next one", async
   assert.equal((await check("icmp", { host: "10.0.2.2" })).status, UP);
   await new Promise(resolve => setTimeout(resolve, 7000));
   assert.ok(!solidping.results.some(result => result.jobUid === lost));
+  assert.equal(targets.connections(), 0);
 });
 
 test("a lost connection comes back, and a revoked board says so", async () => {

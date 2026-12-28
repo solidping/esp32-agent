@@ -13,6 +13,9 @@ Firmware (C, ESP-IDF) of the SolidPing agent for ESP32 boards. What it does and 
 - Never break `main/update.c`, the partition table or the signature format: a board that cannot update needs USB.
 - A check has the options, statuses and output names of the server's own (`server/internal/checkers/` in
   `../solidping`). What the board cannot do ends in error, never up or down: a new option goes in the list of `main/check.c`.
+- The relay (`main/relay.c`) carries bytes and knows no protocol. Its messages are those of `server/internal/relay/wire.go`
+  in `../solidping`: `test/relay_test.c` holds the same bytes as `TestWireFormat` there. Change both together.
+- What the relay may reach is only edited on the setup page. Never take the list, or a part of it, from the server.
 - Settings are saved only after the network and the server answered.
 - The setup page (`main/index.html`) is one file without any external resource: the phone is offline.
   Text from the network goes through `textContent`, never `innerHTML`.

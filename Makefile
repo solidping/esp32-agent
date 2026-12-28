@@ -26,6 +26,8 @@ test:
 	cc -Wall -Werror -D_GNU_SOURCE -fsanitize=address,undefined -Imain -Icomponents/cjson -o build-host/checks \
 		test/checks_test.c main/config.c main/dns_message.c main/payload.c main/url.c components/cjson/cJSON.c -lm && \
 		build-host/checks
+	cc -Wall -Werror -D_GNU_SOURCE -fsanitize=address,undefined -Imain -o build-host/relay test/relay_test.c \
+		main/allow_list.c main/relay_message.c && build-host/relay
 	$(MAKE) build BOARD=qemu
 	test/run.sh
 
