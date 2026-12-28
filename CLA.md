@@ -10,7 +10,10 @@ It is between you and **WEBINGENIA SARL** (France, SIREN 519 411 680), the publi
 
 ## Why we ask for it
 
-SolidPing stays open to everyone, with all its features. We want the companies that use it the most to fund it:
+**Every feature stays open to everyone**, individuals and small companies included. That goes for the features that
+other products keep for large companies, such as single sign-on (SSO). There is no "enterprise edition".
+
+We want the companies that use SolidPing the most to fund it:
 
 - **Companies where more than 30 people use SolidPing.** Today we [ask them to pay a license](https://docs.solidping.io/pricing),
   and the AGPL lets them refuse. This agreement lets us offer later versions under terms that require it.

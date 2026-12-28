@@ -135,7 +135,8 @@ function message(missing, unknown) {
   if (missing.length)
     parts.push(
       `${missing.map((login) => `@${login}`).join(', ')}: please read our [Contributor License Agreement](${claUrl}). ` +
-        'You keep your copyright, and your work stays open source. The agreement lets us make large companies pay ' +
+        'You keep your copyright, your work stays open source, and every feature stays open to everyone, SSO included. ' +
+        'The agreement lets us make large companies pay ' +
         '(more than 30 users), and sell a commercial license to those that refuse the AGPL. ' +
         'It covers all the SolidPing projects. If you agree, post this comment:',
       `\`\`\`\n${SENTENCE}\n\`\`\``,
