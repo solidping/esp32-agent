@@ -122,11 +122,12 @@ server with [this change](https://github.com/solidping/solidping/pull/1900).
 
 ## Updates
 
-Five minutes after its start, then every day, the board looks for a new release on
+Five minutes after its start, then every day or as often as you choose, the board looks for a new release on
 <https://esp32-agent.solidping.io>, installs it in its second application slot and restarts. A new version
 that cannot look for updates itself within 10 minutes, or that restarts before it did, is given up: the
-board goes back to the previous version and waits for the next release. "Update the device automatically", on
-the setup page, turns this off. The `update` command of the USB console looks at once.
+board goes back to the previous version and waits for the next release. "Automatic updates", on the
+setup page, sets how often: every hour, 6, 12, 24, 48 or 96 hours, up to a quarter longer so that all boards do not ask
+at the same time, or off. The `update` command of the USB console looks at once.
 
 ## Security
 
