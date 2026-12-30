@@ -2,10 +2,11 @@
 
 ## [0.7.0](https://github.com/solidping/esp32-agent/compare/v0.6.0...v0.7.0) (2026-12-30)
 
+You can now choose how often the board looks for updates.
 
 ### Features
 
-* choose how often the board looks for updates ([#16](https://github.com/solidping/esp32-agent/issues/16)) ([a9c49b5](https://github.com/solidping/esp32-agent/commit/a9c49b5307fa2b31688f72d8e0f97cf40ab74323))
+* choose how often the board looks for a new version, on the setup page, under "Automatic updates": every hour, every 6, 12, 24, 48 or 96 hours, or off. To open the setup page, hold the board's button for 5 seconds; the Wi-Fi password can stay empty. A board that updates every day keeps doing so, and one where automatic updates are off stays off ([#16](https://github.com/solidping/esp32-agent/issues/16)) ([a9c49b5](https://github.com/solidping/esp32-agent/commit/a9c49b5307fa2b31688f72d8e0f97cf40ab74323))
 
 ## [0.6.0](https://github.com/solidping/esp32-agent/compare/v0.5.0...v0.6.0) (2026-12-28)
 
