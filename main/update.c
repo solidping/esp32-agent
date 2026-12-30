@@ -21,8 +21,8 @@
 #include "setup.h"
 #include "wifi.h"
 
-#define DAY_S (24 * 60 * 60)
-#define RETRY_S (60 * 60)
+#define HOUR_S (60 * 60)
+#define RETRY_S HOUR_S
 #define CONFIRM_RETRY_MS 5000
 
 static const char *TAG = "update";
@@ -204,11 +204,17 @@ static void confirm(void)
     ESP_LOGI(TAG, "version %s works, it is kept", esp_app_get_description()->version);
 }
 
-// Many boards start at the same instant after a power cut.
+// Up to a quarter longer: many boards start at the same instant after a power cut.
+// 0: the frequency chosen on the setup page, read all along so that a new choice counts at once.
 static void wait(int seconds)
 {
-    int64_t end = esp_timer_get_time() + (seconds + (int)(esp_random() % (seconds / 4 + 1))) * 1000000LL;
-    while (!s_requested && esp_timer_get_time() < end) {
+    int64_t start = esp_timer_get_time();
+    int extra = esp_random() % 1000;
+    while (!s_requested) {
+        int64_t least_s = seconds > 0 ? seconds : settings_load_update_hours() * HOUR_S;
+        if (esp_timer_get_time() - start >= least_s * 1000000 + least_s * 250 * extra) {
+            return;
+        }
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
@@ -239,7 +245,7 @@ static void run(void *arg)
             s_installing = false;
             answered = false;
         }
-        wait(answered ? DAY_S : RETRY_S);
+        wait(answered ? 0 : RETRY_S);
     }
 }
 

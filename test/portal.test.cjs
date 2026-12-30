@@ -338,6 +338,9 @@ test("bad values are refused by the board itself", async () => {
   assert.deepEqual(await send({ relay: "192.168.1.0/24\r\n\r\n192.168.1.300:22" }), [400, "invalidAddress 3"]);
   assert.deepEqual(await send({ relay: "nas.lan\n".repeat(17) }), [400, "invalidAddress 17"]);
   assert.deepEqual(await send({ relay: "x".repeat(641) }), [400, "tooManyAddresses"]);
+  for (const updateHours of ["0", "5", "x", "9".repeat(9)]) {
+    assert.deepEqual(await send({ updateHours }), [400, "invalidUpdateHours"]);
+  }
   assert.deepEqual(await send({ keepPassword: 1 }), [400, "invalidPassword"], "there is none yet");
   assert.equal((await send({ serverUrl: "https://" + "a".repeat(2000) }))[0], 400);
   assert.equal((await status()).phase, "idle");
@@ -356,7 +359,7 @@ test("the page lists the networks", async () => {
 
   await page.getByRole("button", { name: "Search again" }).click();
   await page.getByRole("button", { name: "Search again" }).waitFor();
-  assert.ok(await page.getByLabel("Update the device automatically").isChecked());
+  assert.equal(await page.getByLabel("Automatic updates").inputValue(), "24");
   await page.getByRole("radio", { name: "acme-guest" }).check();
   assert.ok(await page.getByLabel("Wi-Fi password").isHidden());
 });
@@ -389,6 +392,7 @@ test("each failure says what to fix, and keeps what was typed", async () => {
 });
 
 test("without a usable setup code, the page shows the device code and copies the approval link", async () => {
+  await page.getByLabel("Automatic updates").selectOption("Off");
   await fill({ network: CAFE, password: PASSWORD, setupCode: `${SERVER}/old#spe_${"0".repeat(64)}` });
   await page.getByText(`Joining “${CAFE}”`).waitFor();
   await shot("3-progress");
@@ -405,6 +409,7 @@ test("without a usable setup code, the page shows the device code and copies the
 
   const saved = await status();
   assert.equal(saved.savedSsid, CAFE);
+  assert.deepEqual([saved.manualUpdates, saved.updateHours], [true, 24]);
   assert.equal(saved.serverUrl, SERVER, "the address after the redirect is kept");
 
   await until("the board asks for its approval", () => solidping.publicKey);
@@ -448,16 +453,19 @@ test("with a setup code, the board is connected before the hotspot closes", asyn
   await page.getByRole("button", { name: "Change the settings" }).click();
   await page.getByText("Addresses other checks may reach").click();
   await page.getByRole("textbox", { name: "Addresses other checks may reach" }).fill(`${RELAY_LIST.join("\n")}\n`);
+  await page.getByLabel("Automatic updates").selectOption("Every 6 hours");
   await page.getByText("Leave it empty to keep the saved password").waitFor();
   await fill({ network: CAFE, password: "" });
   await page.getByText("Connecting to SolidPing").waitFor();
   await page.getByRole("heading", { name: "The device is connected" }).waitFor({ timeout: 20000 });
   await until("the board describes its list", () => solidping.firstMessages.length === 2);
   assert.deepEqual((await status()).relay, RELAY_LIST);
+  assert.deepEqual([(await status()).updateHours, (await status()).manualUpdates], [6, false]);
   await page.reload();
   await page.getByRole("heading", { name: "The device is connected" }).waitFor();
   await page.getByRole("button", { name: "Change the settings" }).click();
   assert.equal(await page.getByRole("textbox", { name: "Addresses other checks may reach" }).inputValue(), RELAY_LIST.join("\n"));
+  assert.equal(await page.getByLabel("Automatic updates").inputValue(), "6");
   await shot("8-addresses");
   await page.reload();
 

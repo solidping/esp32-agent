@@ -183,6 +183,9 @@ static esp_err_t get_status(httpd_req_t *req)
                                       : answer == TOKEN_REFUSED ? "refused"
                                       : settings.enrollment_token[0] ? "sent" : "none");
     send_relay_list(req);
+    char hours[24];
+    snprintf(hours, sizeof(hours), ",\"updateHours\":%d", settings_load_update_hours());
+    httpd_resp_sendstr_chunk(req, hours);
     httpd_resp_sendstr_chunk(req, settings.manual_updates ? ",\"manualUpdates\":true}" : ",\"manualUpdates\":false}");
     return httpd_resp_send_chunk(req, NULL, 0);
 }
@@ -255,8 +258,24 @@ static bool is_token(const char *value)
     return true;
 }
 
+// The saved frequency when the body has none, 0 when it is not one of those of the page.
+static int read_update_hours(const char *body)
+{
+    static const uint8_t HOURS[] = {1, 6, 12, 24, 48, 96};
+    char value[4];
+    if (strstr(body, "updateHours=") == NULL) {
+        return settings_load_update_hours();
+    }
+    for (size_t i = 0; form_value(body, "updateHours", value, sizeof(value)) && i < sizeof(HOURS); i++) {
+        if (atoi(value) == HOURS[i]) {
+            return HOURS[i];
+        }
+    }
+    return 0;
+}
+
 // Reads the settings out of a form-encoded body. Returns NULL, or the code of what is wrong with them.
-static const char *read_settings(const char *body, settings_t *settings, relay_list_t relay_list)
+static const char *read_settings(const char *body, settings_t *settings, relay_list_t relay_list, int *update_hours)
 {
     static char error[32];
     char value[2];
@@ -296,6 +315,10 @@ static const char *read_settings(const char *body, settings_t *settings, relay_l
         snprintf(error, sizeof(error), "invalidAddress %d", line);
         return error;
     }
+    *update_hours = read_update_hours(body);
+    if (*update_hours == 0) {
+        return "invalidUpdateHours";
+    }
     settings->manual_updates = form_value(body, "manualUpdates", value, sizeof(value)) && value[0] == '1';
     return NULL;
 }
@@ -324,13 +347,14 @@ static esp_err_t post_setup(httpd_req_t *req)
 
     settings_t settings = {0};
     relay_list_t relay_list;
-    const char *error = read_settings(body, &settings, relay_list);
+    int update_hours = 0;
+    const char *error = read_settings(body, &settings, relay_list, &update_hours);
     explicit_bzero(body, len);
     free(body);
     if (error != NULL) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, error);
     }
-    if (!setup_try(&settings, relay_list)) {
+    if (!setup_try(&settings, relay_list, update_hours)) {
         httpd_resp_set_status(req, "409 Conflict");
         return httpd_resp_sendstr(req, "busy");
     }

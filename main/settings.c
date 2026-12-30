@@ -45,6 +45,18 @@ esp_err_t settings_save_relay_list(const relay_list_t list)
     return strcmp(saved, list) == 0 ? ESP_OK : settings_set_blob("relay", list, sizeof(relay_list_t));
 }
 
+int settings_load_update_hours(void)
+{
+    uint8_t hours;
+    return settings_get_blob("updateHours", &hours, sizeof(hours)) && hours > 0 ? hours : 24;
+}
+
+esp_err_t settings_save_update_hours(int hours)
+{
+    uint8_t value = hours;
+    return hours == settings_load_update_hours() ? ESP_OK : settings_set_blob("updateHours", &value, sizeof(value));
+}
+
 bool settings_get_blob(const char *key, void *out, size_t size)
 {
     size_t stored = 0;

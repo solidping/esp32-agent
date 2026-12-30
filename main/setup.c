@@ -25,7 +25,8 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; // guards the values 
 static setup_status_t s_status;
 static int64_t s_last_use;
 static int64_t s_finish_at;
-static relay_list_t s_relay_list; // of the request: only the worker uses it while a try runs
+static relay_list_t s_relay_list; // of the request, like the next one: only the worker uses them while a try runs
+static int s_update_hours;
 
 static void set_phase(setup_phase_t phase, const char *error)
 {
@@ -76,7 +77,8 @@ static void worker(void *arg)
             set_phase(SETUP_ERROR, "serverUnreachable");
             continue;
         }
-        if (settings_save(&request) != ESP_OK || settings_save_relay_list(s_relay_list) != ESP_OK) {
+        if (settings_save(&request) != ESP_OK || settings_save_relay_list(s_relay_list) != ESP_OK ||
+            settings_save_update_hours(s_update_hours) != ESP_OK) {
             set_phase(SETUP_ERROR, "saveFailed");
             continue;
         }
@@ -145,7 +147,7 @@ bool setup_lets_connect(void)
     return !s_open || status.phase == SETUP_DONE;
 }
 
-bool setup_try(const settings_t *settings, const relay_list_t relay_list)
+bool setup_try(const settings_t *settings, const relay_list_t relay_list, int update_hours)
 {
     taskENTER_CRITICAL(&s_lock);
     bool busy = s_status.phase == SETUP_JOINING || s_status.phase == SETUP_CHECKING_SERVER;
@@ -159,6 +161,7 @@ bool setup_try(const settings_t *settings, const relay_list_t relay_list)
     taskEXIT_CRITICAL(&s_lock);
     if (!busy) {
         strlcpy(s_relay_list, relay_list, sizeof(s_relay_list));
+        s_update_hours = update_hours;
         xQueueSend(s_requests, settings, portMAX_DELAY);
     }
     return !busy;

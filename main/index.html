@@ -27,7 +27,7 @@ p { margin: 0 0 20px; }
 label, legend { display: block; margin: 0 0 6px; padding: 0; color: var(--heading); font-weight: 600; }
 fieldset { margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
 .field { margin-bottom: 20px; }
-input:not([type=radio], [type=checkbox]), textarea {
+input:not([type=radio]), textarea, select {
   width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--heading); font: inherit;
 }
@@ -42,7 +42,7 @@ summary { padding: 10px 0; color: var(--heading); font-weight: 600; cursor: poin
 .networks label + label { border-top: 1px solid var(--border); }
 .networks label:has(:checked) { background: var(--tint); }
 .networks label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-.networks input, .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.networks input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 .networks .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .networks small { color: var(--muted); text-align: right; }
 .row { position: relative; }
@@ -51,7 +51,6 @@ summary { padding: 10px 0; color: var(--heading); font-weight: 600; cursor: poin
 button { min-height: 44px; border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
 .primary { width: 100%; min-height: 48px; background: #175ee8; color: #fff; }
 .link { padding: 0 12px; background: none; color: var(--accent); }
-.check { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0 0 20px; font-weight: 400; }
 #rescan, #edit { margin-left: -12px; }
 #edit { margin-top: 12px; }
 #error, #notice { padding: 12px; border: 1px solid currentColor; border-radius: 8px; color: var(--error); }
@@ -110,7 +109,18 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
         <p class="note" id="relay-note">SolidPing can send other checks through this device, such as a database. They only reach what you list here, one address per line, and nothing if it is empty. The device's own checks (ping, TCP, HTTP, DNS) do not use this list.</p>
         <textarea id="relay" rows="4" aria-label="Addresses other checks may reach" aria-describedby="relay-note" placeholder="192.168.1.20:5432&#10;nas.lan:22&#10;192.168.1.0/24" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>
       </details>
-      <label class="check"><input id="auto-update" type="checkbox"> Update the device automatically</label>
+      <div class="field">
+        <label for="updates">Automatic updates</label>
+        <select id="updates">
+          <option value="1">Every hour</option>
+          <option value="6">Every 6 hours</option>
+          <option value="12">Every 12 hours</option>
+          <option value="24">Every 24 hours</option>
+          <option value="48">Every 48 hours</option>
+          <option value="96">Every 96 hours</option>
+          <option value="0">Off</option>
+        </select>
+      </div>
       <button class="primary">Connect</button>
     </form>
   </section>
@@ -343,7 +353,8 @@ $("form").addEventListener("submit", async event => {
     const response = await post("/api/setup",
       new URLSearchParams({
         ssid, password, serverUrl: setupCode?.serverUrl || $("server").value.trim(),
-        manualUpdates: $("auto-update").checked ? 0 : 1, relay: $("relay").value,
+        relay: $("relay").value,
+        ...($("updates").value === "0" ? { manualUpdates: 1 } : { updateHours: $("updates").value }),
         ...(setupCode && { enrollmentToken: setupCode.token }), ...(keepsPassword && { keepPassword: 1 }),
       }));
     if (response.ok) poll();
@@ -398,7 +409,7 @@ async function start() {
     const status = await (await fetch("/api/status", { cache: "no-store" })).json();
     networks = (await (await fetch("/api/networks")).json()).data;
     $("server").value = status.serverUrl;
-    $("auto-update").checked = !status.manualUpdates;
+    $("updates").value = status.manualUpdates ? 0 : status.updateHours;
     $("relay").value = status.relay.join("\n");
     $("relay-field").open = status.relay.length > 0;
     saved = { ssid: status.savedSsid, serverUrl: status.serverUrl };
