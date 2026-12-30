@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/solidping/esp32-agent/compare/v0.6.0...v0.7.0) (2026-12-30)
+
+
+### Features
+
+* choose how often the board looks for updates ([#16](https://github.com/solidping/esp32-agent/issues/16)) ([a9c49b5](https://github.com/solidping/esp32-agent/commit/a9c49b5307fa2b31688f72d8e0f97cf40ab74323))
+
 ## [0.6.0](https://github.com/solidping/esp32-agent/compare/v0.5.0...v0.6.0) (2026-12-28)
 
 The board can now carry the connections of the checks it does not run itself, such as PostgreSQL, Redis or SSH. Nothing goes through it until you list the addresses it may reach.
