@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/solidping/esp32-agent/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* install test versions early, and report how the board does ([#19](https://github.com/solidping/esp32-agent/issues/19)) ([df753a7](https://github.com/solidping/esp32-agent/commit/df753a758f0391594a5280cde47c76ffa174ed69))
+
 ## [0.7.0](https://github.com/solidping/esp32-agent/compare/v0.6.0...v0.7.0) (2026-12-30)
 
 You can now choose how often the board looks for updates.
