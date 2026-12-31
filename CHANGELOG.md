@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.0](https://github.com/solidping/esp32-agent/compare/v0.8.0...v0.9.0) (2026-12-31)
+
+The agent now runs on two more boards: the Waveshare ESP32-P4-ETH, which is wired, and the ESP32-C3 Super Mini, a small and cheap Wi-Fi board.
+
+### Features
+
+* support the [Waveshare ESP32-P4-ETH](https://docs.waveshare.com/ESP32-P4-ETH), with or without PoE. It has no Wi-Fi: plug the network cable in, then open <http://solidping.local> from the same network to set it up. Its chip exists in two generations that need different firmwares, `p4-eth` (`ESP32-P4NRW32X`) and `p4-eth-v1` (`ESP32-P4NRW32`): the install page asks which one is written on yours ([#21](https://github.com/solidping/esp32-agent/issues/21)) ([dd88ee6](https://github.com/solidping/esp32-agent/commit/dd88ee62f9a2391382d1718006ecc541e36716d4))
+* support the ESP32-C3 Super Mini, as `c3supermini`, with its BOOT button and its blue LED. Its radio is limited to 8.5 dBm, because at full power many of these boards see the Wi-Fi networks but cannot join them; one with a good antenna loses some range ([#23](https://github.com/solidping/esp32-agent/issues/23)) ([9481ae8](https://github.com/solidping/esp32-agent/commit/9481ae8261d6dcb1504d75c6d5784e2fd13d0f67))
+* two new commands on the USB console of every board: `setup` opens the setup page again, and `erase` erases everything, device code included ([#21](https://github.com/solidping/esp32-agent/issues/21)) ([dd88ee6](https://github.com/solidping/esp32-agent/commit/dd88ee62f9a2391382d1718006ecc541e36716d4))
+
 ## [0.8.0](https://github.com/solidping/esp32-agent/compare/v0.7.0...v0.8.0) (2026-12-31)
 
 
