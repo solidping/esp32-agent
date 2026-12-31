@@ -20,6 +20,7 @@ build:
 
 # Runs the firmware in QEMU, and its setup page in Chromium.
 test:
+	node --test test/releases.test.mjs
 	mkdir -p build-host
 	cc -Wall -Werror -Imain -o build-host/lights test/lights_test.c main/lights.c && build-host/lights
 	cc -Wall -Werror -Imain -o build-host/backoff test/backoff_test.c main/backoff.c && build-host/backoff
@@ -31,13 +32,15 @@ test:
 	$(MAKE) build BOARD=qemu
 	test/run.sh
 
-# dist/site: https://esp32-agent.solidping.io, with the updates and the install button. Needs Node and UPDATE_KEY.
+# dist/site: https://esp32-agent.solidping.io, with the updates and the install button, from the GitHub releases.
+# Needs Node, gh and UPDATE_KEY.
 site:
 	rm -rf dist/site
+	mkdir -p dist
 	cp -R site dist/site
 	npm install --prefix build-site --no-save esp-web-tools@10
 	cp -R build-site/node_modules/esp-web-tools/dist/web dist/site/web
-	node scripts/publish.mjs dist/site m5nanoc6 dist/solidping-esp32-agent-m5nanoc6.bin
+	node scripts/releases.mjs dist/site
 
 clean:
 	rm -rf build-* dist

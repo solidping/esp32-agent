@@ -25,6 +25,7 @@ button {
   min-height: 52px; margin: 8px 0; padding: 0 28px; border: 0; border-radius: 8px; background: #175ee8; color: #fff;
   font: 600 18px system-ui, sans-serif; cursor: pointer;
 }
+.secondary { border: 1px solid var(--accent); background: transparent; color: var(--accent); }
 [slot=unsupported], [slot=not-allowed] { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; }
 footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 15px; }
 </style>
@@ -47,6 +48,17 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
     <span slot="not-allowed">This page must be opened over HTTPS to reach a USB board.</span>
   </esp-web-install-button>
 
+  <section id="alpha" hidden>
+    <h2>Test the next version</h2>
+    <p>Version <span id="alpha-version"></span> is being tested before every board gets it. If something goes wrong, select
+      Install above to put the last release back.</p>
+    <esp-web-install-button manifest="install/m5nanoc6-alpha.json">
+      <button slot="activate" class="secondary">Install the test version</button>
+      <span slot="unsupported">This browser cannot reach a USB board.</span>
+      <span slot="not-allowed">This page must be opened over HTTPS to reach a USB board.</span>
+    </esp-web-install-button>
+  </section>
+
   <h2>Set it up</h2>
   <ol>
     <li>On your phone, join the Wi-Fi network “SolidPing-XXXX”. The setup page opens.</li>
@@ -58,5 +70,14 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
   <footer><a href="https://github.com/solidping/esp32-agent">Source code</a>,
     <a href="https://github.com/solidping/esp32-agent/releases">all versions</a></footer>
 </main>
+<script type="module">
+// Only when a version is being tested.
+const version = async name => (await (await fetch(`install/${name}.json`)).json()).version;
+const [released, tested] = await Promise.all([version("m5nanoc6"), version("m5nanoc6-alpha")]);
+if (tested !== released) {
+  document.getElementById("alpha-version").textContent = tested;
+  document.getElementById("alpha").hidden = false;
+}
+</script>
 </body>
 </html>

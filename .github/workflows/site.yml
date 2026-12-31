@@ -1,0 +1,64 @@
+# Publishes https://esp32-agent.solidping.io from the GitHub releases: the last release for every board, and the
+# last pre-release for the boards that test. release-please.yml calls it for each new version.
+#
+# To release a tested version to every board: gh workflow run site.yml -f release=vX.Y.Z
+# Every board in use installs it within a day by default. Nothing is built again: it is the file that was tested.
+# To take it back: mark it as a pre-release on GitHub, then run this workflow without a version. The boards that
+# already have it keep it, because they never go back to an older version: they need a new one.
+#
+# Secret:
+#   UPDATE_KEY  private key (Ed25519, PEM) that signs the updates. Its public half is CONFIG_AGENT_UPDATE_KEY.
+#               If it is lost, the boards in use can only be updated over USB.
+name: Site
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Version to release to every board, e.g. v0.1.0. Empty to only publish the site again.
+permissions:
+  contents: read
+jobs:
+  release:
+    if: inputs.release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.release }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          if [ "$(gh release view "$TAG" --json isPrerelease,assets --jq '.isPrerelease and (.assets | length > 0)')" != true ]; then
+            echo "::error::$TAG is not a pre-release with a firmware"
+            exit 1
+          fi
+          gh release edit "$TAG" --prerelease=false --latest
+  site:
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
+    runs-on: ubuntu-latest
+    # A waiting run may be replaced by a newer one, which publishes the same releases.
+    concurrency:
+      group: site
+    environment:
+      name: github-pages
+      url: https://esp32-agent.solidping.io
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: make site
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/site
+      - uses: actions/deploy-pages@v5
