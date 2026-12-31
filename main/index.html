@@ -27,7 +27,7 @@ p { margin: 0 0 20px; }
 label, legend { display: block; margin: 0 0 6px; padding: 0; color: var(--heading); font-weight: 600; }
 fieldset { margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
 .field { margin-bottom: 20px; }
-input:not([type=radio]), textarea, select {
+input:not([type=radio], [type=checkbox]), textarea, select {
   width: 100%; height: 48px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--heading); font: inherit;
 }
@@ -42,7 +42,9 @@ summary { padding: 10px 0; color: var(--heading); font-weight: 600; cursor: poin
 .networks label + label { border-top: 1px solid var(--border); }
 .networks label:has(:checked) { background: var(--tint); }
 .networks label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-.networks input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.networks input, .choice input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.choice { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 8px 0 0; font-weight: 400; }
+.choice + .note { margin: 0 0 0 32px; }
 .networks .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .networks small { color: var(--muted); text-align: right; }
 .row { position: relative; }
@@ -120,6 +122,10 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
           <option value="96">Every 96 hours</option>
           <option value="0">Off</option>
         </select>
+        <label class="choice"><input type="checkbox" id="alpha" aria-describedby="alpha-note">Install test versions</label>
+        <p class="note" id="alpha-note">New versions, before every device gets them. They may not work well.</p>
+        <label class="choice"><input type="checkbox" id="reports" aria-describedby="reports-note">Send reports to SolidPing</label>
+        <p class="note" id="reports-note">Every 4 hours: version, model, uptime, crashes, free memory, connected or not, number of checks. Never the name of your network, your server or what you check.</p>
       </div>
       <button class="primary">Connect</button>
     </form>
@@ -327,6 +333,8 @@ async function poll() {
 
 $("networks").addEventListener("change", updateFields);
 $("form").addEventListener("input", updateFields);
+// A test that says nothing proves nothing. The reports can still be turned off again.
+$("alpha").addEventListener("change", () => { if ($("alpha").checked) $("reports").checked = true; });
 $("rescan").addEventListener("click", rescan);
 $("show").addEventListener("click", () => {
   const visible = $("password").type === "password";
@@ -355,6 +363,7 @@ $("form").addEventListener("submit", async event => {
         ssid, password, serverUrl: setupCode?.serverUrl || $("server").value.trim(),
         relay: $("relay").value,
         ...($("updates").value === "0" ? { manualUpdates: 1 } : { updateHours: $("updates").value }),
+        alpha: +$("alpha").checked, reports: +$("reports").checked,
         ...(setupCode && { enrollmentToken: setupCode.token }), ...(keepsPassword && { keepPassword: 1 }),
       }));
     if (response.ok) poll();
@@ -410,6 +419,8 @@ async function start() {
     networks = (await (await fetch("/api/networks")).json()).data;
     $("server").value = status.serverUrl;
     $("updates").value = status.manualUpdates ? 0 : status.updateHours;
+    $("alpha").checked = status.alpha;
+    $("reports").checked = status.reports;
     $("relay").value = status.relay.join("\n");
     $("relay-field").open = status.relay.length > 0;
     saved = { ssid: status.savedSsid, serverUrl: status.serverUrl };

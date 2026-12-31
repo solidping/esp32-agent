@@ -1,5 +1,7 @@
 #include "start.h"
 
+#include <string.h>
+
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 
@@ -44,4 +46,9 @@ void start_init(void)
 const char *start_reason(void)
 {
     return s_reason;
+}
+
+bool start_was_crash(void)
+{
+    return strcmp(s_reason, "crash") == 0 || strcmp(s_reason, "watchdog") == 0;
 }

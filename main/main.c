@@ -14,6 +14,7 @@
 #include "identity.h"
 #include "lights.h"
 #include "name.h"
+#include "report.h"
 #include "settings.h"
 #include "setup.h"
 #include "start.h"
@@ -150,6 +151,7 @@ void app_main(void)
     start_init();
     board_init();
     settings_init();
+    report_init();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     name_init();

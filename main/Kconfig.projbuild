@@ -40,9 +40,17 @@ menu "SolidPing agent"
         int "Seconds between the start and the first look for an update"
         default 300
 
-    config AGENT_UPDATE_CONFIRM_S
-        int "Seconds a new firmware has to prove that it works"
+    config AGENT_UPDATE_KEEP_S
+        int "Seconds a new firmware must run without a restart before it is kept"
         default 600
+
+    config AGENT_UPDATE_CONFIRM_S
+        int "Seconds a new firmware has to prove that it works, more than AGENT_UPDATE_KEEP_S"
+        default 1200
+
+    config AGENT_REPORT_URL
+        string "Where the board says how it does, when its owner chose so"
+        default "https://usage.solidping.io/v1/esp32-agent/pings"
 
     config AGENT_FAKE_WIFI
         bool "Fake Wi-Fi over Ethernet (QEMU tests only)"
