@@ -11,7 +11,7 @@
 #include "soc/lp_aon_reg.h"
 #define DOWNLOAD_BOOT_REG LP_AON_SYS_CFG_REG
 #define DOWNLOAD_BOOT_BIT LP_AON_FORCE_DOWNLOAD_BOOT
-#else
+#elif __has_include("soc/rtc_cntl_reg.h")
 #include "soc/rtc_cntl_reg.h"
 #define DOWNLOAD_BOOT_REG RTC_CNTL_OPTION1_REG
 #define DOWNLOAD_BOOT_BIT RTC_CNTL_FORCE_DOWNLOAD_BOOT
@@ -109,7 +109,9 @@ void board_rgb(uint8_t red, uint8_t green, uint8_t blue)
 
 void board_restart_to_flash(void)
 {
+#ifdef DOWNLOAD_BOOT_REG
     // This bit survives a reset: scripts/flash.sh clears it once the new firmware is written.
     REG_SET_BIT(DOWNLOAD_BOOT_REG, DOWNLOAD_BOOT_BIT);
+#endif
     esp_restart();
 }

@@ -9,7 +9,10 @@ BUILD := build-$(BOARD)
 IDF = docker run --rm --user $(UID):$(GID) -v $(CURDIR):/project -w /project -e HOME=/tmp \
 	-e IDF_GIT_SAFE_DIR=/project espressif/idf:$(IDF_VERSION)
 
-.PHONY: build test site clean
+# Every board of boards/, but the emulated ones.
+BOARDS := $(filter-out qemu%,$(patsubst boards/%.defaults,%,$(wildcard boards/*.defaults)))
+
+.PHONY: build boards test site clean
 
 # dist/solidping-esp32-agent-<board>.bin: one file, flashed at address 0.
 build:
@@ -17,6 +20,9 @@ build:
 		-D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;boards/$(BOARD).defaults" build merge-bin
 	mkdir -p dist
 	cp $(BUILD)/merged-binary.bin dist/solidping-esp32-agent-$(BOARD).bin
+
+boards:
+	for board in $(BOARDS); do $(MAKE) build BOARD=$$board || exit 1; done
 
 # Runs the firmware in QEMU, and its setup page in Chromium.
 test:
@@ -29,7 +35,9 @@ test:
 		build-host/checks
 	cc -Wall -Werror -D_GNU_SOURCE -fsanitize=address,undefined -Imain -o build-host/relay test/relay_test.c \
 		main/allow_list.c main/relay_message.c && build-host/relay
+	cc -Wall -Werror -fsanitize=address,undefined -Imain -o build-host/mdns test/mdns_test.c main/mdns_message.c && build-host/mdns
 	$(MAKE) build BOARD=qemu
+	$(MAKE) build BOARD=qemu-eth
 	test/run.sh
 
 # dist/site: https://esp32-agent.solidping.io, with the updates and the install button, from the GitHub releases.

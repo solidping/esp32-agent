@@ -8,10 +8,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: make build
+      - run: make boards
       - uses: actions/upload-artifact@v7
         with:
-          name: firmware-m5nanoc6
+          name: firmware
           path: dist/*.bin
           if-no-files-found: error
   test:

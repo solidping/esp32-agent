@@ -11,7 +11,7 @@ typedef struct {
 } signature_t;
 
 // Loads the board's key, or creates it at first boot.
-// Call it once the radio runs: the hardware random generator needs it for its entropy.
+// Call it after wifi_init: the hardware random generator takes its entropy from the radio, or from what replaces it.
 void identity_init(void);
 
 // Short code derived from the public key: what the user types in SolidPing to approve the board.

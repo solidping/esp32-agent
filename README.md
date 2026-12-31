@@ -12,8 +12,16 @@ SolidPing server with [device codes](https://github.com/solidping/solidping/pull
 | Board | `BOARD=` | Button | Blinking LED | Colour LED |
 |---|---|---|---|---|
 | [M5Stack NanoC6](https://docs.m5stack.com/en/core/M5NanoC6) | `m5nanoc6` | front button | blue LED | RGB LED |
+| [Waveshare ESP32-P4-ETH](https://docs.waveshare.com/ESP32-P4-ETH), with or without PoE, chip revision 3.1 or later | `p4-eth` | none | none | none |
+| The same, chip revision 1.x | `p4-eth-v1` | none | none | none |
 
-To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (-1 for what the board does not have). The name has 11 characters at most. It needs 4 MB of flash.
+The ESP32-P4-ETH has no radio: it is [set up over its cable](#set-up-a-wired-board). Its chip exists in two generations
+that cannot run the same firmware. `ESP32-P4NRW32X` is written on the later one, `ESP32-P4NRW32` on the first, and
+`uvx esptool chip-id` prints the revision. The firmware for the other one does not start: flash the right one. Its BOOT
+button is only for flashing, because the network uses the same pin afterwards.
+
+To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (-1 for what the board does not have), and
+the pins of the Ethernet transceiver for a wired one. The name has 11 characters at most. It needs 4 MB of flash.
 
 ## Flash
 
@@ -30,7 +38,9 @@ The script keeps the settings and the device code. It asks the firmware to enter
 `flash` command of its USB console. On a board that does not run this firmware yet, it uses the USB reset
 instead: unplug the board and plug it back in after the flash.
 
-If the board is not found, hold its button while plugging it in.
+An ESP32-P4-ETH needs none of that: its USB port restarts it by itself.
+
+If the board is not found, hold its button (BOOT on the ESP32-P4-ETH) while plugging it in.
 
 ## Set it up
 
@@ -56,6 +66,20 @@ knows the board may keep the old name until the board joins again, or until you 
 
 Settings are saved only when both the network and the server answer. The USB console shows the hotspot's name and the logs:
 `uvx --from pyserial pyserial-miniterm /dev/cu.usbmodem* 115200` on a Mac.
+
+### Set up a wired board
+
+1. Get a setup code in SolidPing, as above.
+2. Plug the network cable in, and power the board by USB, or by the cable with PoE.
+3. On a computer or a phone of the same network, open <http://solidping.local>. If it is not found, use the name of the board
+   in your router (`http://solidping-agent-p4-eth-xxxx`), its address there, or the one that the USB console prints.
+4. Paste the setup code and select **Connect**. Without one, **Open SolidPing** then leads to the approval of the board.
+
+The page closes once the setup is finished. To open it again, type `setup` on the USB console. It closes after 10 idle minutes,
+and the board stops its checks while it waits. `erase` erases everything, device code included. Both work on every board. Set
+one board up at a time: they all answer to `solidping.local`.
+
+### Lights and button
 
 | Blue LED | |
 |---|---|
@@ -156,7 +180,9 @@ It never holds the name of your network, an address, your server, or a check.
 - The hotspot is open, so that a phone is enough. What the page sends, the Wi-Fi password included, is
   not encrypted: somebody in range could read it during the setup. After the first setup, the hotspot
   only opens for whoever presses the button.
-- The setup page answers on the hotspot only, never on the network the board joins.
+- The setup page answers on the hotspot only, never on the network the board joins. A wired board has no hotspot: until
+  its first setup, whoever is on its network can set it up, and what the page sends is not encrypted either. Afterwards
+  the page only opens for whoever has its USB console. It refuses the web pages of other sites.
 - The private key (Ed25519) is created on the board and never leaves it. The device code is the start of
   the SHA-256 of the public key (60 bits, Crockford base32), so it approves this board only.
 - Every request is signed with that key and the current time. The board has no clock of its own: it takes
@@ -175,10 +201,12 @@ Everything builds in Espressif's Docker image.
 ```bash
 make build                # dist/solidping-esp32-agent-m5nanoc6.bin
 make build BOARD=<name>
+make boards               # all of them
 make test                 # firmware in QEMU, page in Chromium (needs Node 24 and playwright)
 ```
 
-QEMU has no radio: `main/wifi_fake.c` replaces `main/wifi.c` there. A change to `wifi.c` or `dns.c` needs
+QEMU has no radio: `main/wifi_fake.c` replaces `main/wifi.c` there. A wired board runs `main/ethernet.c` there too, with
+another Ethernet chip: a change to the pins or to the start of the real one needs a try on the board. A change to `wifi.c` or `dns.c` needs
 a try on a real board, with an iPhone and an Android phone. The tests play the SolidPing server, over HTTP.
 
 `components/monocypher/` is a copy of [Monocypher](https://monocypher.org) 4.0.2, for Ed25519: SolidPing

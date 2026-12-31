@@ -77,10 +77,10 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
 <main>
   <section id="form-view" hidden>
     <h1 tabindex="-1">Connect this device</h1>
-    <p>Choose the Wi-Fi network it will monitor from.</p>
+    <p data-wired="It monitors from the network its cable is plugged into.">Choose the Wi-Fi network it will monitor from.</p>
     <p id="error" role="alert" hidden></p>
     <form id="form" novalidate>
-      <fieldset>
+      <fieldset id="network-field">
         <legend>Wi-Fi network</legend>
         <div class="networks" id="networks"></div>
         <button type="button" class="link" id="rescan">Search again</button>
@@ -139,7 +139,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
       <li id="step-server"></li>
       <li id="step-connect"></li>
     </ol>
-    <p id="lost" role="status" hidden>Your phone left the SolidPing hotspot. Join it again in your Wi-Fi settings: this page then continues.</p>
+    <p id="lost" role="status" data-wired="The device does not answer. Check its cable: this page then continues." hidden>Your phone left the SolidPing hotspot. Join it again in your Wi-Fi settings: this page then continues.</p>
   </section>
 
   <section id="done-view" hidden>
@@ -148,15 +148,15 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
     <p id="summary"></p>
     <label for="code">Device code</label>
     <output class="code" id="code"></output>
-    <p>Copy the link, then paste it in your browser. This window closes with the hotspot, as soon as the link is copied.</p>
-    <button class="primary" id="copy">Copy the link</button>
+    <p data-wired="Approve it in SolidPing: the device then connects by itself, and this page is no longer needed.">Copy the link, then paste it in your browser. This window closes with the hotspot, as soon as the link is copied.</p>
+    <button class="primary" id="copy" data-wired="Open SolidPing">Copy the link</button>
     <button class="link edit">Change the settings</button>
   </section>
 
   <section id="connected-view" hidden>
     <h1 tabindex="-1">The device is connected</h1>
     <p id="connected"></p>
-    <p>That's all. This window closes with the hotspot.</p>
+    <p data-wired="That's all. The device closes this page when you select Finish.">That's all. This window closes with the hotspot.</p>
     <button class="primary" id="close">Finish</button>
     <button class="link edit">Change the settings</button>
   </section>
@@ -164,7 +164,7 @@ footer { margin-top: 32px; color: var(--muted); font-size: 14px; }
   <section id="closed-view" hidden>
     <h1 tabindex="-1" id="closed-title"></h1>
     <p id="closed-text"></p>
-    <p class="note">To change the settings later, hold the device's button for 5 seconds.</p>
+    <p class="note" data-wired="To change the settings later, plug the device's USB port into a computer and type setup on its console.">To change the settings later, hold the device's button for 5 seconds.</p>
   </section>
 
   <footer id="about"></footer>
@@ -175,9 +175,9 @@ const OTHER = " other"; // never a value sent to the device
 const ERRORS = {
   wrongPassword: s => `The password of “${s.ssid}” was refused. Check it and try again.`,
   networkNotFound: s => `“${s.ssid}” was not found. Move the device closer, or check that the network has 2.4 GHz enabled.`,
-  noAddress: s => `“${s.ssid}” accepted the device but gave it no address. Check the router's DHCP.`,
+  noAddress: s => wired ? "The network gave the device no address. Check its cable, and the router's DHCP." : `“${s.ssid}” accepted the device but gave it no address. Check the router's DHCP.`,
   joinFailed: s => `The device could not join “${s.ssid}”. Try again, or move it closer to the router.`,
-  serverUnreachable: s => `Wi-Fi works, but no SolidPing server answers at ${s.serverUrl}. Check the address.`,
+  serverUnreachable: s => `${wired ? "The network" : "Wi-Fi"} works, but no SolidPing server answers at ${s.serverUrl}. Check the address.`,
   saveFailed: () => "The device could not save its settings. Unplug it, plug it back in and try again.",
   invalidSsid: () => "Choose a Wi-Fi network.",
   invalidPassword: () => "A Wi-Fi password has at least 8 characters.",
@@ -186,9 +186,10 @@ const ERRORS = {
   invalidAddress: (s, line) => `Line ${line} of the addresses cannot be used. Write an address, a range or a name, such as 192.168.1.20:5432, 192.168.1.0/24 or nas.lan:22, on 16 lines at most.`,
   tooManyAddresses: () => "The list of addresses is too long: 16 lines and 640 characters at most.",
   busy: () => "The device is still trying the previous settings. Wait a moment and try again.",
-  offline: () => "The device does not answer. Check that your phone is on the SolidPing hotspot.",
+  offline: () => wired ? "The device does not answer. Check its cable, or open its setup page again." : "The device does not answer. Check that your phone is on the SolidPing hotspot.",
 };
 let networks = [];
+let wired = false; // no radio: the network is the cable
 let polling = false;
 let link = "";
 let usesCode = false;
@@ -230,7 +231,7 @@ function updateFields() {
   const network = networks.find(n => n.ssid === selected());
   $("other-field").hidden = selected() !== OTHER;
   $("server-field").hidden = !!parseSetupCode();
-  $("password-field").hidden = !!network && !network.secured;
+  $("password-field").hidden = wired || (!!network && !network.secured);
   $("password-note").hidden = !mayKeepPassword();
 }
 
@@ -265,6 +266,8 @@ async function rescan() {
   $("rescan").textContent = "Search again";
 }
 
+const joined = status => wired ? "is on your network" : `joined “${status.ssid}”`;
+
 const NOTICES = {
   noRoom: "SolidPing approved this device, but your plan has no room for another agent. Remove one, or change your plan: the device then connects by itself.",
   revoked: "This device was revoked in SolidPing. Set it up again with a new setup code.",
@@ -283,7 +286,7 @@ function renderStatus(status) {
     || (keepsPassword && status.connection === "offline");
   if (step === 2) saved = { ssid: status.savedSsid, serverUrl: status.serverUrl };
   if (step === 2 && connected) {
-    $("connected").textContent = `It joined “${status.ssid}” and is in SolidPing, at ${status.serverUrl}.`;
+    $("connected").textContent = `It ${joined(status)} and is in SolidPing, at ${status.serverUrl}.`;
     show("connected-view");
     return false;
   }
@@ -292,14 +295,14 @@ function renderStatus(status) {
       || (status.setupCode === "refused" && "The setup code expired or was already used. Approve the device instead.");
     $("notice").hidden = !notice;
     if (notice && $("notice").textContent !== notice) $("notice").textContent = notice;
-    $("summary").textContent = `It joined “${status.ssid}” and reaches SolidPing ${status.serverVersion} at ${status.serverUrl}.`;
+    $("summary").textContent = `It ${joined(status)} and reaches SolidPing ${status.serverVersion} at ${status.serverUrl}.`;
     $("code").textContent = status.deviceCode;
     link = `${status.serverUrl}/d/agent?code=${status.deviceCode}`;
     if ($("done-view").hidden) show("done-view");
     return true;
   }
   const texts = [
-    [`Joining “${status.ssid}”`, `Joined “${status.ssid}”`],
+    wired ? ["Checking the network", "On your network"] : [`Joining “${status.ssid}”`, `Joined “${status.ssid}”`],
     [`Checking ${status.serverUrl}`, `Reached ${status.serverUrl}`],
     ["Connecting to SolidPing"],
   ];
@@ -393,7 +396,12 @@ async function finish(title, text) {
   try { await post("/api/finish"); } catch { /* the hotspot may already be gone */ }
 }
 
-$("copy").addEventListener("click", () => {
+$("copy").addEventListener("click", async () => {
+  if (wired) { // this browser has a network, and stays on it
+    await finish("Continue in SolidPing", "Approve the device there.");
+    location.assign(link);
+    return;
+  }
   if (!copy(link) && !$("copy").dataset.warned) {
     $("copy").dataset.warned = true;
     $("copy").textContent = "Not copied: note the code, then continue";
@@ -416,6 +424,9 @@ $("close").addEventListener("click", () => finish("The device is ready", "You ca
 async function start() {
   try {
     const status = await (await fetch("/api/status", { cache: "no-store" })).json();
+    wired = status.wired;
+    $("network-field").hidden = wired;
+    if (wired) for (const element of document.querySelectorAll("[data-wired]")) element.textContent = element.dataset.wired;
     networks = (await (await fetch("/api/networks")).json()).data;
     $("server").value = status.serverUrl;
     $("updates").value = status.manualUpdates ? 0 : status.updateHours;

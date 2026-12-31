@@ -11,6 +11,8 @@
 #define HOTSPOT_IP ESP_IP4TOADDR(192, 168, 71, 1)
 #define HOTSPOT_IP_STR "192.168.71.1"
 
+// On a board without a radio, ethernet.c is behind these functions: online then means that the cable gave an address.
+
 typedef struct {
     char ssid[33];
     int8_t rssi;
@@ -31,6 +33,8 @@ void wifi_init(void);
 // Without a password: the only other place to read one is the USB console.
 void wifi_hotspot_start(const char *ssid);
 void wifi_hotspot_stop(void);
+// Where the setup page answers, in network order: the address of the hotspot, or of a wired board. 0 without one.
+uint32_t wifi_setup_ip(void);
 
 // Networks in range, strongest first, one entry per name. Returns how many were written. When the
 // board is offline, this also stops wifi_join_forever. Never call it during wifi_join.

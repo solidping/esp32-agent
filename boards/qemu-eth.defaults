@@ -1,0 +1,6 @@
+# Test build for Espressif's QEMU of a wired board, with everything real but the Ethernet chip: see test/wired.test.cjs
+CONFIG_IDF_TARGET="esp32c3"
+CONFIG_ETH_USE_OPENETH=y
+CONFIG_AGENT_BOARD_NAME="QEMU, wired"
+CONFIG_AGENT_BOARD_ID="qemu-eth"
+CONFIG_AGENT_ETHERNET=y

@@ -25,6 +25,11 @@ button {
   min-height: 52px; margin: 8px 0; padding: 0 28px; border: 0; border-radius: 8px; background: #175ee8; color: #fff;
   font: 600 18px system-ui, sans-serif; cursor: pointer;
 }
+select {
+  max-width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent;
+  color: var(--heading); font: inherit;
+}
+[hidden] { display: none !important; }
 .secondary { border: 1px solid var(--accent); background: transparent; color: var(--accent); }
 [slot=unsupported], [slot=not-allowed] { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; }
 footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 15px; }
@@ -33,16 +38,24 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
 <body>
 <main>
   <h1>SolidPing agent for ESP32</h1>
-  <p>A small board on your Wi-Fi becomes a private location of <a href="https://www.solidping.io">SolidPing</a>. You set it
-    up from your phone.</p>
+  <p>A small board on your network becomes a private location of <a href="https://www.solidping.io">SolidPing</a>. You set it
+    up from a phone or a computer.</p>
 
-  <h2>Install it on an M5Stack NanoC6</h2>
+  <h2>Install it</h2>
+  <p><label for="board">Your board</label>
+    <select id="board">
+      <option value="m5nanoc6">M5Stack NanoC6</option>
+      <option value="p4-eth" hidden>Waveshare ESP32-P4-ETH, chip ESP32-P4NRW32X</option>
+      <option value="p4-eth-v1" hidden>Waveshare ESP32-P4-ETH, chip ESP32-P4NRW32</option>
+    </select></p>
+  <p data-for="p4-eth p4-eth-v1" hidden>The name of the chip is written on it. If the board does not start afterwards, install
+    the other one.</p>
   <ol>
     <li>Plug the board into this computer with a USB cable that carries data.</li>
-    <li>Select Install, then the port of the board, often named “USB JTAG/serial debug unit”.</li>
-    <li>When it is done, unplug the board and plug it back in.</li>
+    <li>Select Install, then the port of the board<span data-for="m5nanoc6">, often named “USB JTAG/serial debug unit”</span>.</li>
+    <li data-for="m5nanoc6">When it is done, unplug the board and plug it back in.</li>
   </ol>
-  <esp-web-install-button manifest="install/m5nanoc6.json">
+  <esp-web-install-button id="released" manifest="install/m5nanoc6.json">
     <button slot="activate">Install</button>
     <span slot="unsupported">This browser cannot reach a USB board. Open this page in Chrome or Edge on a computer.</span>
     <span slot="not-allowed">This page must be opened over HTTPS to reach a USB board.</span>
@@ -50,9 +63,10 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
 
   <section id="alpha" hidden>
     <h2>Test the next version</h2>
-    <p>Version <span id="alpha-version"></span> is being tested before every board gets it. If something goes wrong, select
-      Install above to put the last release back.</p>
-    <esp-web-install-button manifest="install/m5nanoc6-alpha.json">
+    <p>Version <span id="alpha-version"></span> is being tested before every board gets it.
+      <span id="alpha-back">If something goes wrong, select Install above to put the last release back.</span>
+      <span id="alpha-only" hidden>It is the first one for this board.</span></p>
+    <esp-web-install-button id="tested" manifest="install/m5nanoc6-alpha.json">
       <button slot="activate" class="secondary">Install the test version</button>
       <span slot="unsupported">This browser cannot reach a USB board.</span>
       <span slot="not-allowed">This page must be opened over HTTPS to reach a USB board.</span>
@@ -60,10 +74,16 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
   </section>
 
   <h2>Set it up</h2>
-  <ol>
+  <ol data-for="m5nanoc6">
     <li>On your phone, join the Wi-Fi network “SolidPing-XXXX”. The setup page opens.</li>
     <li>Choose your Wi-Fi network and check the address of your SolidPing server.</li>
-    <li>Select “Copy the link and continue”, then “Enroll now”.</li>
+    <li>Select “Copy the link”, then paste it in your browser to approve the board.</li>
+  </ol>
+  <ol data-for="p4-eth p4-eth-v1" hidden>
+    <li>Plug the network cable in.</li>
+    <li>On a computer or a phone of the same network, open <a href="http://solidping.local">http://solidping.local</a>. If it
+      is not found, look for “solidping-agent-p4-eth” in the list of your router, and open its address.</li>
+    <li>Check the address of your SolidPing server, then select “Open SolidPing” to approve the board.</li>
   </ol>
   <p>The board then updates itself. You can choose how often, or turn that off, on the setup page.</p>
 
@@ -71,13 +91,32 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
     <a href="https://github.com/solidping/esp32-agent/releases">all versions</a></footer>
 </main>
 <script type="module">
-// Only when a version is being tested.
-const version = async name => (await (await fetch(`install/${name}.json`)).json()).version;
-const [released, tested] = await Promise.all([version("m5nanoc6"), version("m5nanoc6-alpha")]);
-if (tested !== released) {
-  document.getElementById("alpha-version").textContent = tested;
-  document.getElementById("alpha").hidden = false;
+const $ = id => document.getElementById(id);
+// The version to install, or undefined: a new board has no release yet, only the version being tested.
+const version = async name => {
+  const response = await fetch(`install/${name}.json`);
+  return response.ok ? (await response.json()).version : undefined;
+};
+const boards = Object.fromEntries(await Promise.all([...$("board").options].map(async option => {
+  const [released, tested] = await Promise.all([version(option.value), version(`${option.value}-alpha`)]);
+  option.hidden = option.disabled = !released && !tested;
+  return [option.value, { released, tested }];
+})));
+
+function choose() {
+  const board = $("board").value;
+  const { released, tested } = boards[board];
+  $("released").manifest = `install/${board}.json`;
+  $("tested").manifest = `install/${board}-alpha.json`;
+  $("released").hidden = !released;
+  $("alpha").hidden = !tested || tested === released;
+  $("alpha-version").textContent = tested;
+  $("alpha-back").hidden = !released;
+  $("alpha-only").hidden = !!released;
+  for (const element of document.querySelectorAll("[data-for]")) element.hidden = !element.dataset.for.split(" ").includes(board);
 }
+$("board").addEventListener("change", choose);
+choose();
 </script>
 </body>
 </html>

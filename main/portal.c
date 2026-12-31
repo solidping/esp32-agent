@@ -7,6 +7,7 @@
 #include <strings.h>
 
 #include "connection.h"
+#include "dns.h"
 #include "esp_app_desc.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -37,24 +38,57 @@ void portal_scan(void)
     }
 }
 
-// The server listens on every interface: refuse what comes from the network the board joins.
-static bool from_hotspot(httpd_req_t *req)
+#if CONFIG_AGENT_ETHERNET
+#define WIRED "true"
+#define WIRED_SSID "Ethernet" // settings_t needs a name, and an empty one means "not set up yet"
+#else
+#define WIRED "false"
+#endif
+
+#if !CONFIG_AGENT_FAKE_WIFI
+static uint32_t address_of(httpd_req_t *req, int (*get)(int, struct sockaddr *, socklen_t *))
+{
+    struct sockaddr_storage address;
+    socklen_t len = sizeof(address);
+    if (get(httpd_req_to_sockfd(req), (struct sockaddr *)&address, &len) == 0) {
+        if (address.ss_family == AF_INET) {
+            return ((struct sockaddr_in *)&address)->sin_addr.s_addr;
+        }
+        if (address.ss_family == AF_INET6) { // IPv4 client on the server's IPv6 socket
+            return ((struct sockaddr_in6 *)&address)->sin6_addr.un.u32_addr[3];
+        }
+    }
+    return 0;
+}
+#endif
+
+#if CONFIG_AGENT_ETHERNET
+// The page is on the network of the owner, where their browser also opens the pages of strangers. Such a page can give
+// its own name the address of the board, and then passes for ours: only the names of the board are accepted.
+static bool has_own_name(httpd_req_t *req)
+{
+    char host[64];
+    if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK) {
+        return false;
+    }
+    host[strcspn(host, ":")] = '\0';
+    char ip[16];
+    esp_ip4_addr_t address = {.addr = wifi_setup_ip()};
+    snprintf(ip, sizeof(ip), IPSTR, IP2STR(&address));
+    return strcmp(host, ip) == 0 || strcasecmp(host, SETUP_NAME) == 0 || strcasecmp(host, name_network()) == 0;
+}
+#endif
+
+// The server listens on every interface: on a board with a hotspot, refuse what comes from the network it joins.
+static bool may_set_up(httpd_req_t *req)
 {
 #if CONFIG_AGENT_FAKE_WIFI
     return true;
+#elif CONFIG_AGENT_ETHERNET
+    // Not from the board itself either, which the relay could otherwise reach.
+    return address_of(req, getpeername) != address_of(req, getsockname) && has_own_name(req);
 #else
-    struct sockaddr_storage local;
-    socklen_t len = sizeof(local);
-    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&local, &len) != 0) {
-        return false;
-    }
-    uint32_t ip = 0;
-    if (local.ss_family == AF_INET) {
-        ip = ((struct sockaddr_in *)&local)->sin_addr.s_addr;
-    } else if (local.ss_family == AF_INET6) { // IPv4 client on the server's IPv6 socket
-        ip = ((struct sockaddr_in6 *)&local)->sin6_addr.un.u32_addr[3];
-    }
-    return ip == HOTSPOT_IP;
+    return address_of(req, getsockname) == HOTSPOT_IP;
 #endif
 }
 
@@ -95,7 +129,7 @@ static void send_field(httpd_req_t *req, const char *prefix, const char *value)
 
 static esp_err_t get_page(httpd_req_t *req)
 {
-    if (!from_hotspot(req)) {
+    if (!may_set_up(req)) {
         return refuse(req);
     }
     setup_touch();
@@ -136,12 +170,12 @@ static esp_err_t send_networks(httpd_req_t *req)
 
 static esp_err_t get_networks(httpd_req_t *req)
 {
-    return from_hotspot(req) ? send_networks(req) : refuse(req);
+    return may_set_up(req) ? send_networks(req) : refuse(req);
 }
 
 static esp_err_t post_scan(httpd_req_t *req)
 {
-    if (!from_hotspot(req) || !from_page(req)) {
+    if (!may_set_up(req) || !from_page(req)) {
         return refuse(req);
     }
     setup_touch();
@@ -158,7 +192,7 @@ static esp_err_t get_status(httpd_req_t *req)
         [CONNECTION_OFFLINE] = "offline", [CONNECTION_PENDING] = "pending", [CONNECTION_NO_ROOM] = "noRoom",
         [CONNECTION_REVOKED] = "revoked", [CONNECTION_ONLINE] = "online",
     };
-    if (!from_hotspot(req)) {
+    if (!may_set_up(req)) {
         return refuse(req);
     }
     setup_status_t status;
@@ -175,6 +209,7 @@ static esp_err_t get_status(httpd_req_t *req)
     send_field(req, ",\"savedSsid\":", settings.ssid);
     send_field(req, ",\"deviceCode\":", identity_device_code());
     send_field(req, ",\"board\":", CONFIG_AGENT_BOARD_NAME);
+    httpd_resp_sendstr_chunk(req, ",\"wired\":" WIRED);
     send_field(req, ",\"name\":", name_network());
     send_field(req, ",\"version\":", esp_app_get_description()->version);
     send_field(req, ",\"connection\":", CONNECTIONS[connection_state()]);
@@ -292,6 +327,9 @@ static const char *read_settings(const char *body, settings_t *settings, relay_l
     char value[2];
     settings_t saved;
     settings_load(&saved);
+#if CONFIG_AGENT_ETHERNET
+    strlcpy(settings->ssid, WIRED_SSID, sizeof(settings->ssid));
+#else
     if (!form_value(body, "ssid", settings->ssid, sizeof(settings->ssid)) || settings->ssid[0] == '\0') {
         return "invalidSsid";
     }
@@ -299,6 +337,7 @@ static const char *read_settings(const char *body, settings_t *settings, relay_l
         (settings->password[0] != '\0' && strlen(settings->password) < 8)) {
         return "invalidPassword";
     }
+#endif
     if (!form_value(body, "serverUrl", settings->server_url, sizeof(settings->server_url)) ||
         !normalize_url(settings->server_url)) {
         return "invalidServerUrl";
@@ -339,7 +378,7 @@ static const char *read_settings(const char *body, settings_t *settings, relay_l
 
 static esp_err_t post_setup(httpd_req_t *req)
 {
-    if (!from_hotspot(req) || !from_page(req)) {
+    if (!may_set_up(req) || !from_page(req)) {
         return refuse(req);
     }
     setup_touch();
@@ -378,7 +417,7 @@ static esp_err_t post_setup(httpd_req_t *req)
 
 static esp_err_t post_finish(httpd_req_t *req)
 {
-    if (!from_hotspot(req) || !from_page(req)) {
+    if (!may_set_up(req) || !from_page(req)) {
         return refuse(req);
     }
     setup_finish();
@@ -388,11 +427,15 @@ static esp_err_t post_finish(httpd_req_t *req)
 // Any other address: phones probe one of their own to find a captive page, this sends them to ours.
 static esp_err_t redirect(httpd_req_t *req, httpd_err_code_t error)
 {
-    if (!from_hotspot(req)) {
+    if (!may_set_up(req)) {
         return refuse(req);
     }
     httpd_resp_set_status(req, "302 Found");
+#if CONFIG_AGENT_ETHERNET
+    httpd_resp_set_hdr(req, "Location", "/");
+#else
     httpd_resp_set_hdr(req, "Location", "http://" HOTSPOT_IP_STR "/");
+#endif
     // iOS shows its sheet only for an answer with a body.
     return httpd_resp_sendstr(req, "SolidPing setup");
 }
@@ -416,7 +459,7 @@ void portal_start(void)
         ESP_ERROR_CHECK(httpd_register_uri_handler(s_server, &routes[i]));
     }
     ESP_ERROR_CHECK(httpd_register_err_handler(s_server, HTTPD_404_NOT_FOUND, redirect));
-    ESP_LOGI(TAG, "setup page on http://" HOTSPOT_IP_STR);
+    ESP_LOGI(TAG, "setup page open");
 }
 
 void portal_stop(void)
