@@ -253,6 +253,12 @@ async function consoleSays(text, action, seconds = 40) {
   await until(text, () => consoleLog().slice(start).includes(text), seconds);
 }
 
+// A version after the one under test, whatever that one is: a board never installs an older one.
+function later(count) {
+  const [major, minor, patch] = fs.readFileSync("CMakeLists.txt", "utf8").match(/PROJECT_VER "(\d+)\.(\d+)\.(\d+)"/).slice(1).map(Number);
+  return `${major}.${minor}.${patch + count}`;
+}
+
 // The firmware under test with another version, published like a release. Its checksum and hash are those
 // that esptool writes. Without a channel, it is for the boards that take no test version.
 function publish(version, channel = "alpha") {
@@ -840,13 +846,13 @@ test("the board reports how it does, and nothing about where it is", () => {
 
 test("an update that is not signed, or damaged, is refused", async () => {
   site.down = false;
-  publish("0.9.1");
+  publish(later(1));
   const announced = `${SITE}/update/qemu-alpha.json`;
-  fs.writeFileSync(announced, fs.readFileSync(announced, "utf8").replace("0.9.1", "0.9.4"));
-  await consoleSays("version 0.9.4 refused: wrong signature", () => typeOnConsole("update"));
+  fs.writeFileSync(announced, fs.readFileSync(announced, "utf8").replace(later(1), later(4)));
+  await consoleSays(`version ${later(4)} refused: wrong signature`, () => typeOnConsole("update"));
   assert.equal(site.downloads, 0);
 
-  publish("0.9.1");
+  publish(later(1));
   site.corrupt = true;
   await consoleSays("the download failed", () => typeOnConsole("update"));
   assert.equal(site.downloads, 1);
@@ -855,50 +861,50 @@ test("an update that is not signed, or damaged, is refused", async () => {
 
 test("an update is installed, and kept because it works", async () => {
   solidping.agent = "approved";
-  await consoleSays("version 0.9.1 works, it is kept", () => typeOnConsole("update"));
-  await until("the server learns the new version", () => solidping.description.version === "0.9.1");
+  await consoleSays(`version ${later(1)} works, it is kept`, () => typeOnConsole("update"));
+  await until("the server learns the new version", () => solidping.description.version === later(1));
   await until("the server learns why the board started", () => solidping.firstMessages.at(-1).startReason === "update");
-  await consoleSays("version 0.9.1 is up to date", () => typeOnConsole("update"));
+  await consoleSays(`version ${later(1)} is up to date`, () => typeOnConsole("update"));
 });
 
 test("the report of a new version comes once it is kept", async () => {
   await until("the report", () => reports.length === 3);
   const { installUid, version, context, metrics } = reports[2];
   assert.equal(installUid, reports[0].installUid);
-  assert.deepEqual([version, context.startReason, metrics.installs], ["0.9.1", "update", 1]);
+  assert.deepEqual([version, context.startReason, metrics.installs], [later(1), "update", 1]);
   assert.ok(metrics.uptimeSeconds >= 8, "a version that is not kept says nothing");
 });
 
 test("an update that does not work is tried twice, then given up", async () => {
-  publish("0.9.2");
+  publish(later(2));
   for (let i = 0; i < 2; i++) {
     site.down = false;
     site.downNext = true;
     await consoleSays("going back to the previous one", () => typeOnConsole("update"), 60);
     await consoleSays("connected to SolidPing", () => {});
-    assert.equal(solidping.description.version, "0.9.1");
+    assert.equal(solidping.description.version, later(1));
   }
   site.down = site.downNext = false;
   const { downloads } = site;
-  await consoleSays("version 0.9.2 did not work on this board", () => typeOnConsole("update"));
+  await consoleSays(`version ${later(2)} did not work on this board`, () => typeOnConsole("update"));
   assert.equal(site.downloads, downloads);
-  await until("the report", () => reports.at(-1).context.givenUp === "0.9.2");
-  assert.equal(reports.at(-1).version, "0.9.1");
+  await until("the report", () => reports.at(-1).context.givenUp === later(2));
+  assert.equal(reports.at(-1).version, later(1));
 });
 
 test("an update cut by a restart goes back, and gets a second chance", async () => {
-  publish("0.9.3");
-  await consoleSays("App version:      0.9.3", () => typeOnConsole("update"));
-  await consoleSays("App version:      0.9.1", () => execFileSync("docker", ["restart", "-t", "0", "esp32-agent-qemu"]));
-  await consoleSays("version 0.9.3 works, it is kept", () => {}, 60);
-  await until("the report", () => reports.at(-1).version === "0.9.3");
+  publish(later(3));
+  await consoleSays(`App version:      ${later(3)}`, () => typeOnConsole("update"));
+  await consoleSays(`App version:      ${later(1)}`, () => execFileSync("docker", ["restart", "-t", "0", "esp32-agent-qemu"]));
+  await consoleSays(`version ${later(3)} works, it is kept`, () => {}, 60);
+  await until("the report", () => reports.at(-1).version === later(3));
   assert.equal(reports.at(-1).metrics.installs, 2);
 });
 
 test("a board that did not ask for test versions gets the released one, and reports nothing", async () => {
   const stable = "esp32-agent-stable";
   const log = () => { const { stdout, stderr } = spawnSync("docker", ["logs", stable], { encoding: "utf8" }); return stdout + stderr; };
-  publish("0.8.9", "");
+  publish(later(1), "");
   site.looks = [];
   const { length } = reports;
   execFileSync("docker", ["pause", "esp32-agent-qemu"]); // it asks for test versions
@@ -906,7 +912,7 @@ test("a board that did not ask for test versions gets the released one, and repo
   try {
     await until("the board starts", () => log().includes("connected to SolidPing"));
     typeOnConsole("update", stable);
-    await until("the version is kept", () => log().includes("version 0.8.9 works, it is kept"), 60);
+    await until("the version is kept", () => log().includes(`version ${later(1)} works, it is kept`), 60);
     await new Promise(resolve => setTimeout(resolve, 5000));
     assert.deepEqual([...new Set(site.looks)], ["/update/qemu.json"]);
     assert.equal(reports.length, length);
