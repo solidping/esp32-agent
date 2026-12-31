@@ -1,11 +1,11 @@
 #!/bin/sh
 # Flashes a board plugged in by USB, without touching its button: scripts/flash.sh <port> <firmware.bin>
-# For the ESP32-C6 and the ESP32-P4. Needs uv. The settings and the device code of the board are kept.
+# For the ESP32-C3, the ESP32-C6 and the ESP32-P4. Needs uv. The settings and the device code of the board are kept.
 set -eu
 PORT=$1
 FIRMWARE=$2
 
-# LP_AON_SYS_CFG_REG. Bit 30 (LP_AON_FORCE_DOWNLOAD_BOOT) is set by the firmware's "flash" command and
+# LP_AON_SYS_CFG_REG of the ESP32-C6. Bit 30 (LP_AON_FORCE_DOWNLOAD_BOOT) is set by the firmware's "flash" command and
 # survives a reset. Bit 31 (LP_AON_HPSYS_SW_RESET) resets the chip.
 REGISTER=0x600B1034
 
@@ -27,6 +27,12 @@ flash_p4() {
 	# Its USB port goes through a chip that enters and leaves download mode. esptool refuses the firmware of another
 	# chip revision.
 	esptool write-flash 0x0 "$PARTS/boot.bin" 0xf000 "$PARTS/slot.bin" 0x20000 "$PARTS/app.bin"
+}
+
+flash_c3() {
+	# esptool enters download mode by its USB reset. Its watchdog reset leaves that mode, and reads the boot pin again:
+	# no need to unplug the board.
+	esptool --after watchdog-reset write-flash 0x0 "$PARTS/boot.bin" 0xf000 "$PARTS/slot.bin" 0x20000 "$PARTS/app.bin"
 }
 
 flash_c6() {
@@ -56,6 +62,10 @@ esptool --before no-reset --after no-reset --no-stub write-mem "$REGISTER" 0x800
 }
 
 case $CHIP in
+5)
+	CHIP_NAME=esp32c3
+	flash_c3
+	;;
 13)
 	CHIP_NAME=esp32c6
 	flash_c6

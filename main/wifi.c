@@ -10,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "name.h"
+#include "sdkconfig.h"
 
 #define JOIN_ATTEMPTS 2
 #define JOIN_TIMEOUT_MS 20000
@@ -82,6 +83,9 @@ void wifi_init(void)
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_start());
+#if CONFIG_AGENT_WIFI_MAX_TX_POWER >= 0
+    ESP_ERROR_CHECK(esp_wifi_set_max_tx_power(CONFIG_AGENT_WIFI_MAX_TX_POWER)); // the radio must be started
+#endif
     // A sleeping radio answers up to 300 ms late, which every check would measure. The board is on USB power.
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
 }

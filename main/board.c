@@ -17,6 +17,12 @@
 #define DOWNLOAD_BOOT_BIT RTC_CNTL_FORCE_DOWNLOAD_BOOT
 #endif
 
+#if CONFIG_AGENT_LED_ACTIVE_LOW
+#define LED_LIT 0
+#else
+#define LED_LIT 1
+#endif
+
 #if CONFIG_AGENT_RGB_GPIO >= 0
 static rmt_channel_handle_t s_rgb;
 static rmt_encoder_handle_t s_rgb_encoder;
@@ -84,7 +90,7 @@ bool board_button_pressed(void)
 void board_led(bool on)
 {
 #if CONFIG_AGENT_LED_GPIO >= 0
-    gpio_set_level(CONFIG_AGENT_LED_GPIO, on);
+    gpio_set_level(CONFIG_AGENT_LED_GPIO, on ? LED_LIT : !LED_LIT);
 #else
     (void)on;
 #endif
