@@ -81,23 +81,37 @@ bool http_get(const char *url, http_answer_t *answer)
     return client != NULL && perform(client, url, answer);
 }
 
+static esp_http_client_handle_t new_post(const char *url, const char *body, http_answer_t *answer)
+{
+    esp_http_client_handle_t client = new_client(url, false, answer);
+    if (client != NULL) {
+        esp_http_client_set_method(client, HTTP_METHOD_POST);
+        esp_http_client_set_header(client, "Content-Type", "application/json");
+        esp_http_client_set_post_field(client, body, strlen(body));
+    }
+    return client;
+}
+
+bool http_post(const char *url, const char *body, http_answer_t *answer)
+{
+    esp_http_client_handle_t client = new_post(url, body, answer);
+    return client != NULL && perform(client, url, answer);
+}
+
 bool http_post_signed(const char *server_url, const char *path, const char *body, http_answer_t *answer)
 {
     char url[SERVER_URL_MAX + 64];
     snprintf(url, sizeof(url), "%s%s", server_url, path);
-    esp_http_client_handle_t client = new_client(url, false, answer);
+    esp_http_client_handle_t client = new_post(url, body, answer);
     if (client == NULL) {
         return false;
     }
     signature_t signature;
     identity_sign("POST", path, body, &signature);
-    esp_http_client_set_method(client, HTTP_METHOD_POST);
-    esp_http_client_set_header(client, "Content-Type", "application/json");
     esp_http_client_set_header(client, "X-Sp-Timestamp", signature.timestamp);
     esp_http_client_set_header(client, "X-Sp-Nonce", signature.nonce);
     esp_http_client_set_header(client, "X-Sp-Signature", signature.signature);
     esp_http_client_set_header(client, "X-Sp-Signature-Version", "2");
-    esp_http_client_set_post_field(client, body, strlen(body));
     return perform(client, url, answer);
 }
 

@@ -33,9 +33,15 @@ typedef char relay_list_t[ALLOW_LIST_MAX + 1];
 void settings_load_relay_list(relay_list_t out);
 esp_err_t settings_save_relay_list(const relay_list_t list);
 
-// Hours between two looks for an update, unless manual_updates is set. Not in settings_t, for the same reason.
-int settings_load_update_hours(void);
-esp_err_t settings_save_update_hours(int hours);
+// Not in settings_t, for the same reason.
+typedef struct {
+    int hours;    // between two looks for an update, unless manual_updates is set
+    bool alpha;   // installs the versions being tested too
+    bool reports; // says how the board does, see report.h
+} update_options_t;
+
+void settings_load_update_options(update_options_t *out);
+esp_err_t settings_save_update_options(const update_options_t *options);
 
 // Raw values kept beside the settings (identity key).
 // settings_get_blob returns false when the value is missing or has another size.

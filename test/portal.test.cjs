@@ -1,7 +1,7 @@
 // Drives the setup page of the firmware running in QEMU (see run.sh). The radio is faked by
 // main/wifi_fake.c, the rest is the real firmware.
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -22,11 +22,21 @@ let browser, page, server;
 
 // The site of the updates. `down` hides it from the board, `downNext` does it after the next
 // download, `corrupt` damages the files.
-const site = { down: true, downNext: false, corrupt: false, looks: 0, downloads: 0 };
+const site = { down: true, downNext: false, corrupt: false, looks: [], downloads: 0 };
+
+// Stand-in for usage.solidping.io.
+const reports = [];
+
+async function takeReport(req, res) {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  reports.push(JSON.parse(body));
+  res.writeHead(204).end();
+}
 
 function sendUpdate(req, res) {
   const file = SITE + req.url;
-  if (file.endsWith(".json")) site.looks++;
+  if (file.endsWith(".json")) site.looks.push(req.url);
   if (site.down || !fs.existsSync(file)) return res.writeHead(404).end();
   const content = fs.readFileSync(file);
   if (file.endsWith(".bin")) {
@@ -233,8 +243,8 @@ async function fill({ network, password, url = SERVER, setupCode = "" }) {
 
 const consoleLog = () => execFileSync("docker", ["logs", "esp32-agent-qemu"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
-const typeOnConsole = line =>
-  execFileSync("docker", ["exec", "esp32-agent-qemu", "sh", "-c", `printf '%s\\n' ${line} > /tmp/in`]);
+const typeOnConsole = (line, container = "esp32-agent-qemu") =>
+  execFileSync("docker", ["exec", container, "sh", "-c", `printf '%s\\n' ${line} > /tmp/in`]);
 
 // Waits for a text on the console, after what was there when the action started.
 async function consoleSays(text, action, seconds = 40) {
@@ -244,8 +254,8 @@ async function consoleSays(text, action, seconds = 40) {
 }
 
 // The firmware under test with another version, published like a release. Its checksum and hash are those
-// that esptool writes.
-function publish(version) {
+// that esptool writes. Without a channel, it is for the boards that take no test version.
+function publish(version, channel = "alpha") {
   const flash = fs.readFileSync("dist/solidping-esp32-agent-qemu.bin");
   const app = flash.subarray(0x20000);
   const xor = bytes => bytes.reduce((a, b) => a ^ b, 0);
@@ -260,7 +270,7 @@ function publish(version) {
     format: "der",
     type: "pkcs8",
   });
-  execFileSync("node", ["scripts/publish.mjs", SITE, "qemu", "build-qemu/published.bin"],
+  execFileSync("node", ["scripts/publish.mjs", SITE, "qemu", "build-qemu/published.bin", channel],
     { env: { ...process.env, UPDATE_KEY: key.export({ type: "pkcs8", format: "pem" }) } });
 }
 
@@ -279,6 +289,7 @@ before(async () => {
   server = http.createServer((req, res) => {
     if (req.url === "/api/v1/agent/enroll-device" && req.method === "POST") return enroll(req, res);
     if (req.url.startsWith("/update/")) return sendUpdate(req, res);
+    if (req.url === "/pings" && req.method === "POST") return takeReport(req, res);
     // Another address of the same server, as http://solidping.io is.
     if (req.url === "/old/api/mgmt/version") return res.writeHead(301, { Location: `${SERVER}/api/mgmt/version` }).end();
     if (req.url !== "/api/mgmt/version") return res.writeHead(404).end();
@@ -410,6 +421,7 @@ test("without a usable setup code, the page shows the device code and copies the
   const saved = await status();
   assert.equal(saved.savedSsid, CAFE);
   assert.deepEqual([saved.manualUpdates, saved.updateHours], [true, 24]);
+  assert.deepEqual([saved.alpha, saved.reports], [false, false], "nothing is installed early or sent unless asked");
   assert.equal(saved.serverUrl, SERVER, "the address after the redirect is kept");
 
   await until("the board asks for its approval", () => solidping.publicKey);
@@ -449,23 +461,31 @@ test("with a setup code, the board is connected before the hotspot closes", asyn
   const refused = await fetch(`${BOARD}/api/setup`, { method: "POST", headers: { "X-Setup": "1" }, body: other });
   assert.deepEqual([refused.status, await refused.text()], [400, "invalidPassword"]);
 
+  // For the board without test versions, at the end.
+  fs.copyFileSync("build-qemu/flash.bin", "build-qemu/stable.bin");
+
   // The list of the addresses changes without the Wi-Fi password.
   await page.getByRole("button", { name: "Change the settings" }).click();
   await page.getByText("Addresses other checks may reach").click();
   await page.getByRole("textbox", { name: "Addresses other checks may reach" }).fill(`${RELAY_LIST.join("\n")}\n`);
   await page.getByLabel("Automatic updates").selectOption("Every 6 hours");
+  await page.getByLabel("Install test versions").check();
+  assert.ok(await page.getByLabel("Send reports to SolidPing").isChecked(), "a test comes with its reports");
   await page.getByText("Leave it empty to keep the saved password").waitFor();
   await fill({ network: CAFE, password: "" });
   await page.getByText("Connecting to SolidPing").waitFor();
   await page.getByRole("heading", { name: "The device is connected" }).waitFor({ timeout: 20000 });
   await until("the board describes its list", () => solidping.firstMessages.length === 2);
   assert.deepEqual((await status()).relay, RELAY_LIST);
-  assert.deepEqual([(await status()).updateHours, (await status()).manualUpdates], [6, false]);
+  const { updateHours, manualUpdates, alpha, reports: reporting } = await status();
+  assert.deepEqual([updateHours, manualUpdates, alpha, reporting], [6, false, true, true]);
   await page.reload();
   await page.getByRole("heading", { name: "The device is connected" }).waitFor();
   await page.getByRole("button", { name: "Change the settings" }).click();
   assert.equal(await page.getByRole("textbox", { name: "Addresses other checks may reach" }).inputValue(), RELAY_LIST.join("\n"));
   assert.equal(await page.getByLabel("Automatic updates").inputValue(), "6");
+  assert.ok(await page.getByLabel("Install test versions").isChecked());
+  assert.ok(await page.getByLabel("Send reports to SolidPing").isChecked());
   await shot("8-addresses");
   await page.reload();
 
@@ -798,14 +818,30 @@ test("the device code is the one the server computes", () => {
 
 test("the board looks for an update after its start", () => {
   // It was restarted by the test of the setup, and the first look comes 5 seconds later.
-  assert.ok(site.looks > 0);
+  assert.deepEqual([...new Set(site.looks)], ["/update/qemu-alpha.json"]);
   assert.ok(consoleLog().includes("update: no usable answer, HTTP status 404"));
+});
+
+test("the board reports how it does, and nothing about where it is", () => {
+  assert.equal(reports.length, 2, "one when the setup page closed, one after the restart, then none for 4 hours");
+  const { installUid, date, version, context, metrics, ...rest } = reports[1];
+  assert.equal(installUid, reports[0].installUid);
+  assert.match(installUid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.ok(Math.abs(Date.now() - Date.parse(date)) < 600_000, date);
+  assert.equal(version, solidping.description.version);
+  assert.deepEqual(context, { board: "qemu", channel: "alpha", startReason: "power-on", connected: true, givenUp: "" });
+  const { uptimeSeconds, lowestFreeMemory, checks, ...counts } = metrics;
+  assert.ok(uptimeSeconds >= 5 && uptimeSeconds < 60, `uptime ${uptimeSeconds}`);
+  assert.ok(lowestFreeMemory > 10_000, `memory ${lowestFreeMemory}`);
+  assert.ok(Number.isInteger(checks), `checks ${checks}`); // the first ones may already have run
+  assert.deepEqual(counts, { crashes: 0, installs: 0 });
+  assert.deepEqual(rest, { schemaVersion: 1 });
 });
 
 test("an update that is not signed, or damaged, is refused", async () => {
   site.down = false;
   publish("0.9.1");
-  const announced = `${SITE}/update/qemu.json`;
+  const announced = `${SITE}/update/qemu-alpha.json`;
   fs.writeFileSync(announced, fs.readFileSync(announced, "utf8").replace("0.9.1", "0.9.4"));
   await consoleSays("version 0.9.4 refused: wrong signature", () => typeOnConsole("update"));
   assert.equal(site.downloads, 0);
@@ -825,21 +861,59 @@ test("an update is installed, and kept because it works", async () => {
   await consoleSays("version 0.9.1 is up to date", () => typeOnConsole("update"));
 });
 
-test("an update that does not work is given up, and not installed again", async () => {
-  publish("0.9.2");
-  site.downNext = true;
-  await consoleSays("going back to the previous one", () => typeOnConsole("update"));
-  await consoleSays("connected to SolidPing", () => {});
-  assert.equal(solidping.description.version, "0.9.1");
-  site.down = site.downNext = false;
-  await consoleSays("version 0.9.2 did not work on this board", () => typeOnConsole("update"));
+test("the report of a new version comes once it is kept", async () => {
+  await until("the report", () => reports.length === 3);
+  const { installUid, version, context, metrics } = reports[2];
+  assert.equal(installUid, reports[0].installUid);
+  assert.deepEqual([version, context.startReason, metrics.installs], ["0.9.1", "update", 1]);
+  assert.ok(metrics.uptimeSeconds >= 8, "a version that is not kept says nothing");
 });
 
-test("an update that restarts before it proved to work is given up", async () => {
+test("an update that does not work is tried twice, then given up", async () => {
+  publish("0.9.2");
+  for (let i = 0; i < 2; i++) {
+    site.down = false;
+    site.downNext = true;
+    await consoleSays("going back to the previous one", () => typeOnConsole("update"), 60);
+    await consoleSays("connected to SolidPing", () => {});
+    assert.equal(solidping.description.version, "0.9.1");
+  }
+  site.down = site.downNext = false;
+  const { downloads } = site;
+  await consoleSays("version 0.9.2 did not work on this board", () => typeOnConsole("update"));
+  assert.equal(site.downloads, downloads);
+  await until("the report", () => reports.at(-1).context.givenUp === "0.9.2");
+  assert.equal(reports.at(-1).version, "0.9.1");
+});
+
+test("an update cut by a restart goes back, and gets a second chance", async () => {
   publish("0.9.3");
-  site.downNext = true;
   await consoleSays("App version:      0.9.3", () => typeOnConsole("update"));
   await consoleSays("App version:      0.9.1", () => execFileSync("docker", ["restart", "-t", "0", "esp32-agent-qemu"]));
+  await consoleSays("version 0.9.3 works, it is kept", () => {}, 60);
+  await until("the report", () => reports.at(-1).version === "0.9.3");
+  assert.equal(reports.at(-1).metrics.installs, 2);
+});
+
+test("a board that did not ask for test versions gets the released one, and reports nothing", async () => {
+  const stable = "esp32-agent-stable";
+  const log = () => { const { stdout, stderr } = spawnSync("docker", ["logs", stable], { encoding: "utf8" }); return stdout + stderr; };
+  publish("0.8.9", "");
+  site.looks = [];
+  const { length } = reports;
+  execFileSync("docker", ["pause", "esp32-agent-qemu"]); // it asks for test versions
+  execFileSync("test/qemu.sh", [stable, "stable.bin", "-nic", "user,model=open_eth"]);
+  try {
+    await until("the board starts", () => log().includes("connected to SolidPing"));
+    typeOnConsole("update", stable);
+    await until("the version is kept", () => log().includes("version 0.8.9 works, it is kept"), 60);
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    assert.deepEqual([...new Set(site.looks)], ["/update/qemu.json"]);
+    assert.equal(reports.length, length);
+  } finally {
+    execFileSync("docker", ["rm", "-f", stable]);
+    execFileSync("docker", ["unpause", "esp32-agent-qemu"]);
+  }
 });
 
 test("the console refuses an unknown command and restarts on \"flash\"", async () => {

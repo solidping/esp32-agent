@@ -124,14 +124,32 @@ server with [this change](https://github.com/solidping/solidping/pull/1900).
 ## Updates
 
 Five minutes after its start, then every day or as often as you choose, the board looks for a new release on
-<https://esp32-agent.solidping.io>, installs it in its second application slot and restarts. A new version
-that cannot look for updates itself within 10 minutes, or that restarts before it did, is given up: the
-board goes back to the previous version and waits for the next release. "Automatic updates", on the
-setup page, sets how often: every hour, 6, 12, 24, 48 or 96 hours, up to a quarter longer so that all boards do not ask
-at the same time, or off. The `update` command of the USB console looks at once.
+<https://esp32-agent.solidping.io>, installs it in its second application slot and restarts. The board keeps a new
+version once it ran for 10 minutes without a restart and could look for updates itself. When it restarts before, or
+cannot look within 20 minutes, it goes back to the previous version, tries the new one once more, then waits for the
+next release. "Automatic updates", on the setup page, sets how often: every hour, 6, 12, 24, 48 or 96 hours, up to a
+quarter longer so that all boards do not ask at the same time, or off. The `update` command of the USB console looks at
+once.
 
-A new version is first a pre-release on GitHub, which boards do not install by themselves. Once it is tested, it becomes
-a release, with the same file. A board that got it over USB keeps it, and then updates like the others.
+### Test versions
+
+A new version is first a pre-release on GitHub, which only the boards with "Install test versions" on their setup page
+install. Once it is tested, it becomes a release, with the same file. A board that got it early keeps it. When you turn
+test versions off, the board stays on its version until a newer release.
+
+### Reports
+
+With "Send reports to SolidPing" (off by default, turned on with test versions, and you can turn it off again), the board
+says how it does 5 minutes after its start, then every 4 hours, to <https://usage.solidping.io>
+([install-pings](https://github.com/fclairamb/install-pings)). A report holds:
+
+- a random number, created for the first report, to tell the boards apart
+- the version, the model, and whether the board installs test versions
+- why it started last, for how long it has run, and whether it is connected to its server
+- how many times it crashed on this version, how many times it installed it, and the version that it gave up, if any
+- the least free memory it had, and the number of checks it ran
+
+It never holds the name of your network, an address, your server, or a check.
 
 ## Security
 

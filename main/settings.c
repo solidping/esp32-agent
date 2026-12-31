@@ -45,16 +45,31 @@ esp_err_t settings_save_relay_list(const relay_list_t list)
     return strcmp(saved, list) == 0 ? ESP_OK : settings_set_blob("relay", list, sizeof(relay_list_t));
 }
 
-int settings_load_update_hours(void)
+static uint8_t load_byte(const char *key, uint8_t missing)
 {
-    uint8_t hours;
-    return settings_get_blob("updateHours", &hours, sizeof(hours)) && hours > 0 ? hours : 24;
+    uint8_t value;
+    return settings_get_blob(key, &value, sizeof(value)) ? value : missing;
 }
 
-esp_err_t settings_save_update_hours(int hours)
+static esp_err_t save_byte(const char *key, uint8_t missing, uint8_t value)
 {
-    uint8_t value = hours;
-    return hours == settings_load_update_hours() ? ESP_OK : settings_set_blob("updateHours", &value, sizeof(value));
+    return value == load_byte(key, missing) ? ESP_OK : settings_set_blob(key, &value, sizeof(value));
+}
+
+void settings_load_update_options(update_options_t *out)
+{
+    out->hours = load_byte("updateHours", 24);
+    out->alpha = load_byte("alpha", 0);
+    out->reports = load_byte("reports", 0);
+}
+
+esp_err_t settings_save_update_options(const update_options_t *options)
+{
+    esp_err_t err = save_byte("updateHours", 24, options->hours);
+    if (err == ESP_OK) {
+        err = save_byte("alpha", 0, options->alpha);
+    }
+    return err == ESP_OK ? save_byte("reports", 0, options->reports) : err;
 }
 
 bool settings_get_blob(const char *key, void *out, size_t size)
