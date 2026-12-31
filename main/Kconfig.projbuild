@@ -24,6 +24,33 @@ menu "SolidPing agent"
         int "GPIO that powers the RGB LED, active high (-1: always powered)"
         default -1
 
+    config AGENT_ETHERNET
+        bool "Wired board: Ethernet instead of the radio"
+        default n
+        help
+            The network is the cable, and the setup page is served on it. The other pins between the chip and its
+            Ethernet transceiver are the usual ones of the chip (ETH_ESP32_EMAC_DEFAULT_CONFIG in ESP-IDF).
+
+    config AGENT_ETHERNET_MDC_GPIO
+        int "Ethernet MDC GPIO"
+        depends on AGENT_ETHERNET
+        default -1
+
+    config AGENT_ETHERNET_MDIO_GPIO
+        int "Ethernet MDIO GPIO"
+        depends on AGENT_ETHERNET
+        default -1
+
+    config AGENT_ETHERNET_RESET_GPIO
+        int "GPIO that resets the Ethernet transceiver (-1: none)"
+        depends on AGENT_ETHERNET
+        default -1
+
+    config AGENT_ETHERNET_PHY_ADDRESS
+        int "Address of the Ethernet transceiver (-1: look for it)"
+        depends on AGENT_ETHERNET
+        default -1
+
     config AGENT_DEFAULT_SERVER_URL
         string "Default server URL"
         default "https://solidping.io"

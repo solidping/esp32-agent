@@ -1,6 +1,6 @@
 #!/bin/sh
 # Flashes a board plugged in by USB, without touching its button: scripts/flash.sh <port> <firmware.bin>
-# For the ESP32-C6. Needs uv. The settings and the device code of the board are kept.
+# For the ESP32-C6 and the ESP32-P4. Needs uv. The settings and the device code of the board are kept.
 set -eu
 PORT=$1
 FIRMWARE=$2
@@ -18,8 +18,18 @@ dd if="$FIRMWARE" of="$PARTS/boot.bin" bs=4096 count=9 2>/dev/null
 dd if="$FIRMWARE" of="$PARTS/slot.bin" bs=4096 skip=15 count=2 2>/dev/null
 dd if="$FIRMWARE" of="$PARTS/app.bin" bs=4096 skip=32 2>/dev/null
 
-esptool() { uvx esptool --chip esp32c6 --port "$PORT" "$@"; }
+# The chip of the application: esp_chip_id_t, in its header.
+CHIP=$(od -An -tu1 -j 12 -N 1 "$PARTS/app.bin" | tr -d ' ')
 
+esptool() { uvx esptool --chip "$CHIP_NAME" --port "$PORT" "$@"; }
+
+flash_p4() {
+	# Its USB port goes through a chip that enters and leaves download mode. esptool refuses the firmware of another
+	# chip revision.
+	esptool write-flash 0x0 "$PARTS/boot.bin" 0xf000 "$PARTS/slot.bin" 0x20000 "$PARTS/app.bin"
+}
+
+flash_c6() {
 # The firmware's own command. When esptool enters download mode by its USB reset instead, the chip
 # remembers its boot pin as pressed, and stays in that mode until it is unplugged.
 uv run --quiet --no-project --with pyserial python - "$PORT" <<'PY'
@@ -43,14 +53,35 @@ fi
 # leave the board in download mode. The chip restarts before it answers, so esptool always fails here:
 # the check below tells whether it worked.
 esptool --before no-reset --after no-reset --no-stub write-mem "$REGISTER" 0x80000000 0xC0000000 >/dev/null 2>&1 || true
+}
 
-uv run --quiet --no-project --with pyserial python - "$PORT" <<'PY'
+case $CHIP in
+13)
+	CHIP_NAME=esp32c6
+	flash_c6
+	;;
+18)
+	CHIP_NAME=esp32p4
+	flash_p4
+	;;
+*)
+	echo "This script does not know the chip of this firmware ($CHIP)." >&2
+	exit 1
+	;;
+esac
+
+uv run --quiet --no-project --with pyserial python - "$PORT" "$CHIP_NAME" <<'PY'
 import sys, time, serial
 end = time.monotonic() + 30
 seen = b""
 while time.monotonic() < end:
     try:
         with serial.Serial(sys.argv[1], 115200, timeout=0.2) as port:
+            if sys.argv[2] == "esp32p4":  # started long ago: once more, to see its first lines
+                port.dtr = False
+                port.rts = True
+                time.sleep(0.1)
+                port.rts = False
             while time.monotonic() < end:
                 seen += port.read(4096)
                 # At boot, or in the text repeated during the setup.

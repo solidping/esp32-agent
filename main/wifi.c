@@ -105,6 +105,11 @@ void wifi_hotspot_stop(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
 }
 
+uint32_t wifi_setup_ip(void)
+{
+    return HOTSPOT_IP;
+}
+
 static bool is_enterprise(wifi_auth_mode_t mode)
 {
     switch (mode) {

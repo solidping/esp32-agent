@@ -4,7 +4,7 @@
 import { createHash, createPublicKey, sign } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
-const CHIPS = { 5: "ESP32-C3", 9: "ESP32-S3", 13: "ESP32-C6" }; // esp_chip_id_t
+const CHIPS = { 5: "ESP32-C3", 9: "ESP32-S3", 13: "ESP32-C6", 18: "ESP32-P4" }; // esp_chip_id_t
 
 const [site, board, file, channel] = process.argv.slice(2);
 const name = channel ? `${board}-${channel}` : board;

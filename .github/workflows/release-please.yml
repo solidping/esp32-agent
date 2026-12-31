@@ -41,7 +41,7 @@ jobs:
           ref: ${{ env.TAG }}
       # Before its firmware is there: the site ignores a release without one.
       - run: gh release edit "$TAG" --prerelease
-      - run: make build
+      - run: make boards
       - run: gh release upload "$TAG" dist/*.bin
   site:
     needs: firmware

@@ -38,6 +38,11 @@ void wifi_hotspot_stop(void)
 {
 }
 
+uint32_t wifi_setup_ip(void)
+{
+    return HOTSPOT_IP;
+}
+
 size_t wifi_scan(wifi_network_t *out, size_t max)
 {
     static const wifi_network_t networks[] = {

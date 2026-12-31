@@ -1,0 +1,13 @@
+# Waveshare ESP32-P4-ETH and ESP32-P4-POE-ETH (32 MB), wired only: https://docs.waveshare.com/ESP32-P4-ETH
+# Chip revision 3.1 or later, sold as ESP32-P4NRW32X. A firmware for these does not start on the first ones, and the
+# other way round: see p4-eth-v1.defaults.
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_AGENT_BOARD_NAME="Waveshare ESP32-P4-ETH"
+CONFIG_AGENT_BOARD_ID="p4-eth"
+CONFIG_AGENT_ETHERNET=y
+CONFIG_AGENT_ETHERNET_MDC_GPIO=31
+CONFIG_AGENT_ETHERNET_MDIO_GPIO=52
+CONFIG_AGENT_ETHERNET_RESET_GPIO=51
+CONFIG_AGENT_ETHERNET_PHY_ADDRESS=1
+# Its BOOT button is on GPIO 35, which carries the network's data (TXD1) once the firmware runs.
+CONFIG_AGENT_BUTTON_GPIO=-1

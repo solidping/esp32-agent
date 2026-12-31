@@ -5,6 +5,7 @@
 #include "board.h"
 #include "checks.h"
 #include "connection.h"
+#include "dns.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -32,12 +33,32 @@ static const char *TAG = "agent";
 
 static void print_banner(void)
 {
+#if CONFIG_AGENT_ETHERNET
+    esp_ip4_addr_t ip = {.addr = wifi_setup_ip()};
+    if (ip.addr == 0) {
+        printf("\n  SolidPing setup: plug the network cable in\n  Device code  %s\n\n", identity_device_code());
+        return;
+    }
+    printf("\n"
+           "  SolidPing setup\n"
+           "  Open         http://" SETUP_NAME " or http://" IPSTR "\n"
+           "  Device code  %s\n\n",
+           IP2STR(&ip), identity_device_code());
+#else
     printf("\n"
            "  SolidPing setup\n"
            "  1. Join the Wi-Fi network  %s (no password)\n"
            "  2. Open                    http://" HOTSPOT_IP_STR "\n"
            "  Device code                %s\n\n",
            name_hotspot(), identity_device_code());
+#endif
+}
+
+static void erase(void)
+{
+    ESP_LOGW(TAG, "erasing the settings and the identity");
+    settings_erase_all();
+    esp_restart();
 }
 
 // Commands typed on the USB console, one per line.
@@ -60,10 +81,14 @@ static void handle_console(void)
             fflush(stdout);
             vTaskDelay(pdMS_TO_TICKS(100));
             board_restart_to_flash();
+        } else if (strcmp(line, "setup") == 0) {
+            setup_open();
+        } else if (strcmp(line, "erase") == 0) {
+            erase();
         } else if (strcmp(line, "update") == 0) {
             update_request();
         } else if (line[0] != '\0') {
-            printf("unknown command, try: flash, update\n");
+            printf("unknown command, try: setup, update, erase, flash\n");
         }
     }
     clearerr(stdin);
@@ -75,9 +100,7 @@ static void handle_button(uint32_t held_ms, bool released)
         return;
     }
     if (held_ms >= HOLD_ERASE_MS) {
-        ESP_LOGW(TAG, "erasing the settings and the identity");
-        settings_erase_all();
-        esp_restart();
+        erase();
     } else if (held_ms >= HOLD_SETUP_MS) {
         setup_open();
     } else {
@@ -156,7 +179,7 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     name_init();
     wifi_init();
-    identity_init(); // after the radio, see identity.h
+    identity_init(); // after the network, see identity.h
     setup_init();
     connection_init();
     update_init();

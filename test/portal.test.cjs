@@ -917,6 +917,6 @@ test("a board that did not ask for test versions gets the released one, and repo
 });
 
 test("the console refuses an unknown command and restarts on \"flash\"", async () => {
-  await consoleSays("unknown command, try: flash", () => typeOnConsole("reboot"), 5);
+  await consoleSays("unknown command, try: setup, update, erase, flash", () => typeOnConsole("reboot"), 5);
   await consoleSays("restarting in download mode", () => typeOnConsole("flash"), 5);
 });
