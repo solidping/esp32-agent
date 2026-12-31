@@ -42,6 +42,8 @@ function ask(path, { host = "solidping.local", method = "GET", headers = {}, bod
 }
 
 const status = async () => JSON.parse((await ask("/api/status")).text);
+// False when the board does not answer: it may restart between two requests, or during one.
+const shows = wanted => status().then(shown => Object.entries(wanted).every(([name, value]) => shown[name] === value), () => false);
 const answers = () => ask("/api/status").then(({ status }) => status === 200, () => false);
 
 before(async () => {
@@ -132,8 +134,7 @@ test("the page opens again from the console, after a restart too", async () => {
   await until("the board does not connect by itself", () => enrollments.length > asked, 60);
   assert.ok(!(await answers()), "a board that is set up keeps its page closed");
   typeOnConsole("setup");
-  await until("the page does not open", answers);
-  assert.equal((await status()).serverUrl, SERVER);
+  await until("the page does not open with the settings", () => shows({ serverUrl: SERVER }));
   typeOnConsole("erase");
-  await until("the board keeps its settings", async () => await answers() && (await status()).savedSsid === "", 60);
+  await until("the board keeps its settings", () => shows({ savedSsid: "" }), 60);
 });
