@@ -12,6 +12,7 @@ SolidPing server with [device codes](https://github.com/solidping/solidping/pull
 | Board | `BOARD=` | Button | Blinking LED | Colour LED |
 |---|---|---|---|---|
 | [M5Stack NanoC6](https://docs.m5stack.com/en/core/M5NanoC6) | `m5nanoc6` | front button | blue LED | RGB LED |
+| [ESP32-C3 Super Mini](https://www.espboards.dev/esp32/esp32-c3-super-mini/), 4 MB | `c3supermini` | BOOT | blue LED | none |
 | [Waveshare ESP32-P4-ETH](https://docs.waveshare.com/ESP32-P4-ETH), with or without PoE, chip revision 3.1 or later | `p4-eth` | none | none | none |
 | The same, chip revision 1.x | `p4-eth-v1` | none | none | none |
 
@@ -20,8 +21,12 @@ that cannot run the same firmware. `ESP32-P4NRW32X` is written on the later one,
 `uvx esptool chip-id` prints the revision. The firmware for the other one does not start: flash the right one. Its BOOT
 button is only for flashing, because the network uses the same pin afterwards.
 
+The ESP32-C3 Super Mini is sold under many brands, and the antenna of many of them is badly matched: at full power they see
+the networks but cannot join them. Its firmware limits the radio to 8.5 dBm for all of them, so keep the board closer to the
+access point than another one.
+
 To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (-1 for what the board does not have), and
-the pins of the Ethernet transceiver for a wired one. The name has 11 characters at most. It needs 4 MB of flash.
+the pins of the Ethernet transceiver for a wired one. `main/Kconfig.projbuild` lists all the options. The name has 11 characters at most. It needs 4 MB of flash.
 
 ## Flash
 
@@ -40,7 +45,7 @@ instead: unplug the board and plug it back in after the flash.
 
 An ESP32-P4-ETH needs none of that: its USB port restarts it by itself.
 
-If the board is not found, hold its button (BOOT on the ESP32-P4-ETH) while plugging it in.
+If the board is not found, hold its button (BOOT on the ESP32-C3 Super Mini and the ESP32-P4-ETH) while plugging it in.
 
 ## Set it up
 

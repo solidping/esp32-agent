@@ -45,6 +45,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
   <p><label for="board">Your board</label>
     <select id="board">
       <option value="m5nanoc6">M5Stack NanoC6</option>
+      <option value="c3supermini" hidden>ESP32-C3 Super Mini</option>
       <option value="p4-eth" hidden>Waveshare ESP32-P4-ETH, chip ESP32-P4NRW32X</option>
       <option value="p4-eth-v1" hidden>Waveshare ESP32-P4-ETH, chip ESP32-P4NRW32</option>
     </select></p>
@@ -52,8 +53,8 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
     the other one.</p>
   <ol>
     <li>Plug the board into this computer with a USB cable that carries data.</li>
-    <li>Select Install, then the port of the board<span data-for="m5nanoc6">, often named “USB JTAG/serial debug unit”</span>.</li>
-    <li data-for="m5nanoc6">When it is done, unplug the board and plug it back in.</li>
+    <li>Select Install, then the port of the board<span data-for="m5nanoc6 c3supermini">, often named “USB JTAG/serial debug unit”</span>.</li>
+    <li data-for="m5nanoc6 c3supermini">When it is done, unplug the board and plug it back in.</li>
   </ol>
   <esp-web-install-button id="released" manifest="install/m5nanoc6.json">
     <button slot="activate">Install</button>
@@ -74,7 +75,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border
   </section>
 
   <h2>Set it up</h2>
-  <ol data-for="m5nanoc6">
+  <ol data-for="m5nanoc6 c3supermini">
     <li>On your phone, join the Wi-Fi network “SolidPing-XXXX”. The setup page opens.</li>
     <li>Choose your Wi-Fi network and check the address of your SolidPing server.</li>
     <li>Select “Copy the link”, then paste it in your browser to approve the board.</li>

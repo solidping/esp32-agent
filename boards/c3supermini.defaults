@@ -1,0 +1,10 @@
+# ESP32-C3 Super Mini (4 MB), sold under many brands: https://www.espboards.dev/esp32/esp32-c3-super-mini/
+CONFIG_IDF_TARGET="esp32c3"
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_AGENT_BOARD_NAME="ESP32-C3 Super Mini"
+CONFIG_AGENT_BOARD_ID="c3supermini"
+CONFIG_AGENT_BUTTON_GPIO=9
+CONFIG_AGENT_LED_GPIO=8
+CONFIG_AGENT_LED_ACTIVE_LOW=y
+# 8.5 dBm. The antenna of many of these boards is badly matched: at full power they see the networks but cannot join them.
+CONFIG_AGENT_WIFI_MAX_TX_POWER=34
