@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/solidping/esp32-agent/compare/v0.8.0...v0.9.0) (2026-12-31)
+
+
+### Features
+
+* support the ESP32-C3 Super Mini ([#23](https://github.com/solidping/esp32-agent/issues/23)) ([9481ae8](https://github.com/solidping/esp32-agent/commit/9481ae8261d6dcb1504d75c6d5784e2fd13d0f67))
+* support the Waveshare ESP32-P4-ETH, over its cable ([#21](https://github.com/solidping/esp32-agent/issues/21)) ([dd88ee6](https://github.com/solidping/esp32-agent/commit/dd88ee62f9a2391382d1718006ecc541e36716d4))
+
 ## [0.8.0](https://github.com/solidping/esp32-agent/compare/v0.7.0...v0.8.0) (2026-12-31)
 
 
