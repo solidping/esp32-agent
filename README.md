@@ -17,7 +17,8 @@ To add one, write `boards/<name>.defaults`: chip, console, button and LED pins (
 
 ## Flash
 
-From a browser: <https://esp32-agent.solidping.io> installs the last release over USB, with Chrome or Edge.
+From a browser: <https://esp32-agent.solidping.io> installs the last release over USB, with Chrome or Edge. When the
+next version is being tested, the page offers it too.
 
 From a terminal: plug the board into a computer, without pressing its button, then (with [uv](https://docs.astral.sh/uv/)):
 
@@ -128,6 +129,9 @@ that cannot look for updates itself within 10 minutes, or that restarts before i
 board goes back to the previous version and waits for the next release. "Automatic updates", on the
 setup page, sets how often: every hour, 6, 12, 24, 48 or 96 hours, up to a quarter longer so that all boards do not ask
 at the same time, or off. The `update` command of the USB console looks at once.
+
+A new version is first a pre-release on GitHub, which boards do not install by themselves. Once it is tested, it becomes
+a release, with the same file. A board that got it over USB keeps it, and then updates like the others.
 
 ## Security
 
