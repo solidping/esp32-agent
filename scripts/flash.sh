@@ -5,6 +5,10 @@ set -eu
 PORT=$1
 FIRMWARE=$2
 
+# LP_AON_SYS_CFG_REG of the ESP32-C6. Bit 30 (LP_AON_FORCE_DOWNLOAD_BOOT) is set by the firmware's "flash" command and
+# survives a reset. Bit 31 (LP_AON_HPSYS_SW_RESET) resets the chip.
+REGISTER=0x600B1034
+
 # The file is an image of the flash from address 0. Between the partition table and the application
 # (partitions.csv) are the settings: that part is not written. slot.bin makes the board start the
 # application written here, and not the last update it installed itself in the other slot.
@@ -25,8 +29,13 @@ flash_p4() {
 	esptool write-flash 0x0 "$PARTS/boot.bin" 0xf000 "$PARTS/slot.bin" 0x20000 "$PARTS/app.bin"
 }
 
-# A chip with its own USB port, and no other chip to restart it.
-flash_usb() {
+flash_c3() {
+	# esptool enters download mode by its USB reset. Its watchdog reset leaves that mode, and reads the boot pin again:
+	# no need to unplug the board.
+	esptool --after watchdog-reset write-flash 0x0 "$PARTS/boot.bin" 0xf000 "$PARTS/slot.bin" 0x20000 "$PARTS/app.bin"
+}
+
+flash_c6() {
 # The firmware's own command. When esptool enters download mode by its USB reset instead, the chip
 # remembers its boot pin as pressed, and stays in that mode until it is unplugged.
 uv run --quiet --no-project --with pyserial python - "$PORT" <<'PY'
@@ -46,29 +55,20 @@ if ! esptool --before no-reset --after no-reset write-flash 0x0 "$PARTS/boot.bin
 	esptool --after no-reset write-flash 0x0 "$PARTS/boot.bin" 0xf000 "$PARTS/slot.bin" 0x20000 "$PARTS/app.bin"
 fi
 
-# Leaves download mode: clears the bit that the "flash" command set, which survives a reset, then resets the chip.
-# The USB reset of esptool would leave the board in download mode. The port may disappear before esptool ends: the
-# check below tells whether it worked.
-case $CHIP_NAME in
-esp32c3)
-	# RTC_CNTL_OPTION1_REG, bit 0 (RTC_CNTL_FORCE_DOWNLOAD_BOOT)
-	esptool --before no-reset --after watchdog-reset --no-stub write-mem 0x600080F4 0 1 >/dev/null 2>&1 || true
-	;;
-esp32c6)
-	# LP_AON_SYS_CFG_REG, bit 30 (LP_AON_FORCE_DOWNLOAD_BOOT), and bit 31 (LP_AON_HPSYS_SW_RESET), which resets the chip
-	esptool --before no-reset --after no-reset --no-stub write-mem 0x600B1034 0x80000000 0xC0000000 >/dev/null 2>&1 || true
-	;;
-esac
+# Leaves download mode: bit 30 cleared and the chip reset in one write. The USB reset of esptool would
+# leave the board in download mode. The chip restarts before it answers, so esptool always fails here:
+# the check below tells whether it worked.
+esptool --before no-reset --after no-reset --no-stub write-mem "$REGISTER" 0x80000000 0xC0000000 >/dev/null 2>&1 || true
 }
 
 case $CHIP in
 5)
 	CHIP_NAME=esp32c3
-	flash_usb
+	flash_c3
 	;;
 13)
 	CHIP_NAME=esp32c6
-	flash_usb
+	flash_c6
 	;;
 18)
 	CHIP_NAME=esp32p4

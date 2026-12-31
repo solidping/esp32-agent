@@ -43,7 +43,7 @@ The script keeps the settings and the device code. It asks the firmware to enter
 `flash` command of its USB console. On a board that does not run this firmware yet, it uses the USB reset
 instead: unplug the board and plug it back in after the flash.
 
-An ESP32-P4-ETH needs none of that: its USB port restarts it by itself.
+An ESP32-P4-ETH or an ESP32-C3 Super Mini needs none of that: esptool restarts it by itself.
 
 If the board is not found, hold its button (BOOT on the ESP32-C3 Super Mini and the ESP32-P4-ETH) while plugging it in.
 
